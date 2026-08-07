@@ -129,6 +129,30 @@ def test_500_is_still_retried_and_not_swallowed_by_status_guard():
 
 
 @respx.mock
+def test_retries_on_network_error_then_succeeds():
+    """El except httpx.HTTPError (fallos de transporte: timeouts, conexion
+    rechazada, DNS, etc.) nunca se ejercitaba: todos los tests de retry de
+    arriba disparan por status code, no por una excepcion de transporte."""
+    respx.post(ENDPOINT).mock(
+        side_effect=[
+            httpx.ConnectError("fallo de conexion simulado"),
+            httpx.Response(200, json={"data": {"ping": "pong"}}),
+        ]
+    )
+    assert make_client().execute(QUERY) == {"ping": "pong"}
+
+
+@respx.mock
+def test_gives_up_after_max_retries_on_persistent_network_error():
+    respx.post(ENDPOINT).mock(
+        side_effect=httpx.ConnectError("fallo de conexion simulado")
+    )
+    with pytest.raises(GraphQLError) as exc_info:
+        make_client(max_retries=2).execute(QUERY)
+    assert "fallo de red tras 3 intentos" in str(exc_info.value)
+
+
+@respx.mock
 def test_rate_limiter_is_wired_into_execute():
     respx.post(ENDPOINT).mock(return_value=httpx.Response(200, json={"data": {"ping": "pong"}}))
     slept = []
