@@ -61,7 +61,12 @@ def quarantine(
     payload: dict[str, Any],
 ) -> None:
     con.execute(
-        "INSERT INTO quarantine (entity, entity_id, reason, payload, detected_at) VALUES (?, ?, ?, ?, ?)",
+        """
+        INSERT INTO quarantine (entity, entity_id, reason, payload, detected_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (entity, entity_id)
+        DO UPDATE SET reason = excluded.reason, payload = excluded.payload, detected_at = excluded.detected_at
+        """,
         [entity, entity_id, reason, json.dumps(payload, ensure_ascii=False), _now()],
     )
 

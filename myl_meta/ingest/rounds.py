@@ -52,8 +52,8 @@ def sync_rounds(
             matches, players, rejected = parse_round_detail(detail, tournament_id)
             upsert(con, "players", [player.model_dump() for player in players], keys=["id"])
             upsert(con, "matches", [m.model_dump() for m in matches], keys=["id"])
-            for raw_match, reason in rejected:
-                quarantine(con, "match", str(raw_match.get("id")), reason, raw_match)
+            for scrubbed_match, reason in rejected:
+                quarantine(con, "match", str(scrubbed_match.get("id")), reason, scrubbed_match)
             result = result + SyncResult(
                 fetched=len(matches), upserted=len(matches), quarantined=len(rejected)
             )

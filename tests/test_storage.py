@@ -61,6 +61,14 @@ def test_quarantine_records_the_reason(con):
     assert reason == "sin ganador ni empate"
 
 
+def test_quarantining_the_same_entity_twice_overwrites_instead_of_duplicating(con):
+    quarantine(con, "match", "77", "sin ganador ni empate", {"id": 77, "v": 1})
+    quarantine(con, "match", "77", "otro motivo", {"id": 77, "v": 2})
+    assert con.execute("SELECT count(*) FROM quarantine WHERE entity_id = '77'").fetchone()[0] == 1
+    reason = con.execute("SELECT reason FROM quarantine WHERE entity_id = '77'").fetchone()[0]
+    assert reason == "otro motivo"
+
+
 def test_save_raw_normalizes_tz_aware_fetched_at_to_naive_utc(con):
     aware = datetime(2026, 8, 7, 10, 0, 0, tzinfo=timezone(timedelta(hours=-3)))
     save_raw(con, "tournament", "42", {"id": 42}, fetched_at=aware)

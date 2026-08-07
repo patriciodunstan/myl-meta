@@ -18,6 +18,20 @@ class FakeClient:
         return {"TournamentRound": self.detail_by_round[variables["id"]]}
 
 
+class RaisingOnRoundClient(FakeClient):
+    """Igual que FakeClient, pero explota al pedir el detalle de una ronda
+    puntual -- simula un fallo de red a mitad de un torneo."""
+
+    def __init__(self, rounds_by_tournament, detail_by_round, fail_round_id):
+        super().__init__(rounds_by_tournament, detail_by_round)
+        self.fail_round_id = fail_round_id
+
+    def execute(self, query, variables=None):
+        if "allTournamentRounds" not in query and variables["id"] == self.fail_round_id:
+            raise RuntimeError("fallo de red simulado")
+        return super().execute(query, variables)
+
+
 def match(identifier, winner_id=7, loser_id=8, draw=False):
     return {
         "id": identifier,
@@ -111,3 +125,39 @@ def test_sync_twice_does_not_duplicate_matches(con):
     sync_rounds(FakeClient(rounds, details), con)
     sync_rounds(FakeClient(rounds, details), con)
     assert con.execute("SELECT count(*) FROM matches").fetchone()[0] == 1
+
+
+def test_persistently_broken_match_in_a_non_terminal_tournament_does_not_duplicate_quarantine(con):
+    """Torneo 101 (Iniciado) nunca se marca rounds_synced, asi que se
+    re-sincroniza completo en cada corrida. Un match roto que persiste ahi
+    no debe insertar una fila nueva de cuarentena cada vez."""
+    broken = {**match(903, winner_id=None, loser_id=None), "roundId": 501}
+    rounds = {
+        100: [],
+        101: [{"id": 501, "name": "R1", "sortOrder": 1, "statusId": 3, "totalMatches": 1}],
+    }
+    details = {501: {"id": 501, "TournamentMatches": [broken]}}
+    sync_rounds(FakeClient(rounds, details), con)
+    sync_rounds(FakeClient(rounds, details), con)
+    assert con.execute("SELECT count(*) FROM quarantine").fetchone()[0] == 1
+
+
+def test_exception_mid_tournament_leaves_it_unmarked_for_retry(con):
+    """Si el request de detalle de una ronda falla a mitad de un torneo
+    terminado, la excepcion debe propagar sin marcar rounds_synced -- de lo
+    contrario las rondas restantes se perderian para siempre."""
+    rounds = {
+        100: [
+            {"id": 500, "name": "R1", "sortOrder": 1, "statusId": 3, "totalMatches": 1},
+            {"id": 510, "name": "R2", "sortOrder": 2, "statusId": 3, "totalMatches": 1},
+        ],
+        101: [],
+    }
+    details = {500: {"id": 500, "TournamentMatches": [match(900)]}}
+    client = RaisingOnRoundClient(rounds, details, fail_round_id=510)
+
+    with pytest.raises(RuntimeError):
+        sync_rounds(client, con)
+
+    stored = con.execute("SELECT rounds_synced FROM tournaments WHERE id = 100").fetchone()[0]
+    assert not stored

@@ -89,5 +89,6 @@ CREATE TABLE IF NOT EXISTS quarantine (
     entity_id    VARCHAR   NOT NULL,
     reason       VARCHAR   NOT NULL,
     payload      JSON,
-    detected_at  TIMESTAMP NOT NULL
+    detected_at  TIMESTAMP NOT NULL,
+    PRIMARY KEY (entity, entity_id)
 );
