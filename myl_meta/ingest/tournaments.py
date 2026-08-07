@@ -29,7 +29,7 @@ def sync_tournaments(
         block = data["TournamentListV2"]
         pages = block.get("pages") or 1
         raw_tournaments = block.get("Tournaments") or []
-        save_raw(con, "tournament_list", f"{page}:{pages}", block)
+        save_raw(con, "tournament_list", f"{game_id}:{page}", block)
         rows = [parse_tournament(raw).model_dump() for raw in raw_tournaments]
         result = result + SyncResult(
             fetched=len(rows),

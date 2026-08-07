@@ -71,7 +71,26 @@ def test_sync_sends_the_configured_game_and_limit(con):
 def test_sync_persists_the_raw_page(con):
     client = FakeClient([page([tournament(1)])])
     sync_tournaments(client, con)
-    assert load_raw(con, "tournament_list", "1:1") is not None
+    assert load_raw(con, "tournament_list", "4:1") is not None
+
+
+def test_sync_raw_key_varies_with_game_id(con):
+    client = FakeClient([page([tournament(1)])])
+    sync_tournaments(client, con, game_id=7)
+    assert load_raw(con, "tournament_list", "7:1") is not None
+    assert load_raw(con, "tournament_list", "4:1") is None
+
+
+def test_sync_twice_with_a_growing_page_count_does_not_duplicate_the_raw_row(con):
+    """`pages` is the total page count of the whole tournament list: it grows every
+    time a new tournament is registered. The raw-storage key must not depend on it,
+    or a page already synced would insert a *new* raw row on every later run instead
+    of overwriting - breaking idempotence even though the tournament rows themselves
+    stay deduplicated."""
+    sync_tournaments(FakeClient([page([tournament(1)], pages=1)]), con)
+    sync_tournaments(FakeClient([page([tournament(1)], pages=2)]), con, max_pages=1)
+    count = con.execute("SELECT count(*) FROM raw_responses WHERE entity_id = '4:1'").fetchone()[0]
+    assert count == 1
 
 
 def test_sync_twice_leaves_the_same_row_count(con):
