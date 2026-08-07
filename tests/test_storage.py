@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from myl_meta.storage.db import connect, migrate
@@ -57,3 +59,32 @@ def test_quarantine_records_the_reason(con):
     quarantine(con, "match", "77", "sin ganador ni empate", {"id": 77})
     reason = con.execute("SELECT reason FROM quarantine WHERE entity_id = '77'").fetchone()[0]
     assert reason == "sin ganador ni empate"
+
+
+def test_save_raw_normalizes_tz_aware_fetched_at_to_naive_utc(con):
+    aware = datetime(2026, 8, 7, 10, 0, 0, tzinfo=timezone(timedelta(hours=-3)))
+    save_raw(con, "tournament", "42", {"id": 42}, fetched_at=aware)
+    stored = con.execute(
+        "SELECT fetched_at FROM raw_responses WHERE entity = 'tournament' AND entity_id = '42'"
+    ).fetchone()[0]
+    assert stored == datetime(2026, 8, 7, 13, 0, 0)  # noqa: DTZ001 -- naive UTC is the expected DB shape
+
+
+def test_upsert_composite_key_distinguishes_rows_and_updates_in_place(con):
+    keys = ["tournament_id", "round_id", "player_id"]
+    row_round_1 = {"tournament_id": 1, "round_id": 1, "player_id": 10, "points": 3}
+    row_round_2 = {"tournament_id": 1, "round_id": 2, "player_id": 10, "points": 6}
+    upsert(con, "standings", [row_round_1, row_round_2], keys=keys)
+    assert con.execute("SELECT count(*) FROM standings").fetchone()[0] == 2
+
+    upsert(con, "standings", [{**row_round_1, "points": 9}], keys=keys)
+
+    assert con.execute("SELECT count(*) FROM standings").fetchone()[0] == 2
+    updated = con.execute(
+        "SELECT points FROM standings WHERE tournament_id = 1 AND round_id = 1 AND player_id = 10"
+    ).fetchone()[0]
+    assert updated == 9
+    unchanged = con.execute(
+        "SELECT points FROM standings WHERE tournament_id = 1 AND round_id = 2 AND player_id = 10"
+    ).fetchone()[0]
+    assert unchanged == 6

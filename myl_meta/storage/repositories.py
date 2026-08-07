@@ -11,6 +11,17 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _naive_utc(value: datetime) -> datetime:
+    """Normaliza a UTC sin tzinfo, preservando el instante si venia con zona.
+
+    Los callers no deberian tener que saber que DuckDB TIMESTAMP es naive:
+    esa es la razon de ser de esta capa.
+    """
+    if value.tzinfo is not None:
+        return value.astimezone(UTC).replace(tzinfo=None)
+    return value
+
+
 def save_raw(
     con: duckdb.DuckDBPyConnection,
     entity: str,
@@ -25,7 +36,12 @@ def save_raw(
         ON CONFLICT (entity, entity_id)
         DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at
         """,
-        [entity, entity_id, json.dumps(payload, ensure_ascii=False), fetched_at or _now()],
+        [
+            entity,
+            entity_id,
+            json.dumps(payload, ensure_ascii=False),
+            _naive_utc(fetched_at) if fetched_at is not None else _now(),
+        ],
     )
 
 
