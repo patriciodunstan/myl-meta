@@ -134,7 +134,9 @@ def sync_all_command(
     max_pages: int | None = MaxPagesOption,
     batch_size: int = BatchSizeOption,
 ) -> None:
-    """Corre las tres ingestas en orden. Reanudable: repetirlo continua donde quedo."""
+    """Corre las tres ingestas en orden. Repetirlo es seguro: tournaments es
+    idempotente pero no reanudable (siempre vuelve a la pagina 1); rounds y
+    standings si retoman solo lo pendiente (reanudables)."""
     con = _open(db)
     client = _client(rate)
     tournaments = sync_tournaments(client, con, max_pages=max_pages)

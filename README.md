@@ -43,7 +43,10 @@ exportar `MYL_TOKEN` antes de correr cualquier comando `sync`.
 # Crea data/myl_meta.duckdb y aplica el esquema (idempotente)
 myl-meta init
 
-# Trae el listado de torneos (todos los formatos de gameId=4)
+# Trae el listado de torneos (todos los formatos de gameId=4).
+# Idempotente, no reanudable: cada corrida vuelve a recorrer el listado
+# completo desde la página 1 (no hay columna de estado que recuerde dónde
+# quedó una corrida anterior).
 myl-meta sync tournaments [--rate 1.0] [--game-id 4] [--limit 50] [--max-pages N]
 
 # Trae rondas + matches de los torneos ya sincronizados, filtrando por formato.
@@ -53,8 +56,10 @@ myl-meta sync rounds [--rate 1.0] [--format-name "Racial Edición"] [--batch-siz
 # Trae standings (posiciones finales) por torneo
 myl-meta sync standings [--rate 1.0] [--format-name "Racial Edición"]
 
-# Corre las tres ingestas anteriores en orden. Reanudable: repetirlo continua
-# donde quedó (por torneo/ronda, no desde cero).
+# Corre las tres ingestas anteriores en orden. Repetirlo es seguro (no
+# duplica datos): la fase de tournaments siempre vuelve a recorrer el
+# listado completo desde la página 1 (idempotente, no reanudable), mientras
+# que rounds y standings sí retoman solo lo pendiente (reanudables).
 myl-meta sync all [--rate 1.0] [--format-name "Racial Edición"] [--max-pages N] [--batch-size 100]
 
 # Valida el supuesto de que los matches se juegan al mejor de 3 (bo3) sobre
@@ -84,10 +89,14 @@ lote de torneos, no por ronda individual, gracias al batching de
 mucho más rápida: un request por página de `--limit` torneos (80 páginas
 para los 4000 torneos más recientes ingeridos en la corrida real).
 
-Todos los comandos `sync` son reanudables: se apoyan en columnas de estado
-(`tournaments.rounds_synced`, `tournaments.standings_synced`) para solo
-pedir lo que falta, así que interrumpir una corrida y repetir el mismo
-comando continúa donde quedó en vez de repetir trabajo.
+`sync rounds` y `sync standings` son **reanudables**: se apoyan en columnas
+de estado (`tournaments.rounds_synced`, `tournaments.standings_synced`) para
+solo pedir lo que falta, así que interrumpir una corrida y repetir el mismo
+comando continúa donde quedó en vez de repetir trabajo. `sync tournaments`
+es **idempotente pero no reanudable**: no hay columna de estado que recuerde
+en qué página quedó, así que cada corrida vuelve a recorrer el listado
+completo desde la página 1 (repetirla es seguro — no duplica filas — pero
+no continúa desde donde se interrumpió).
 
 ## Resultados de la ingesta
 
