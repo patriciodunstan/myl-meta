@@ -3,6 +3,7 @@ from typer.testing import CliRunner
 
 import myl_meta.cli.main as cli_main
 from myl_meta.cli.main import app
+from myl_meta.ingest.result import SyncResult
 from myl_meta.storage.db import connect, migrate
 from myl_meta.storage.repositories import upsert
 
@@ -137,3 +138,58 @@ def test_sync_rejects_rates_that_would_remove_the_rate_limit(tmp_path, monkeypat
 
     assert result.exit_code != 0
     assert called == []
+
+
+MAX_PAGES_COMMANDS = [
+    ["sync", "tournaments"],
+    ["sync", "all"],
+]
+
+
+def _capture_tournaments_call(monkeypatch, calls):
+    def fake_sync_tournaments(*args, **kwargs):
+        calls.append(kwargs)
+        return SyncResult()
+
+    monkeypatch.setattr(cli_main, "sync_tournaments", fake_sync_tournaments)
+    monkeypatch.setattr(cli_main, "sync_rounds", lambda *a, **k: SyncResult())
+    monkeypatch.setattr(cli_main, "sync_standings", lambda *a, **k: SyncResult())
+
+
+@pytest.mark.parametrize("command", MAX_PAGES_COMMANDS, ids=lambda c: "_".join(c))
+def test_sync_passes_max_pages_through_to_sync_tournaments(tmp_path, monkeypatch, command):
+    db_path = tmp_path / "meta.duckdb"
+    calls = []
+    _capture_tournaments_call(monkeypatch, calls)
+
+    result = runner.invoke(app, [*command, "--db", str(db_path), "--max-pages", "3"])
+
+    assert result.exit_code == 0
+    assert len(calls) == 1
+    assert calls[0]["max_pages"] == 3
+
+
+@pytest.mark.parametrize("command", MAX_PAGES_COMMANDS, ids=lambda c: "_".join(c))
+def test_sync_omitting_max_pages_passes_none(tmp_path, monkeypatch, command):
+    db_path = tmp_path / "meta.duckdb"
+    calls = []
+    _capture_tournaments_call(monkeypatch, calls)
+
+    result = runner.invoke(app, [*command, "--db", str(db_path)])
+
+    assert result.exit_code == 0
+    assert len(calls) == 1
+    assert calls[0]["max_pages"] is None
+
+
+@pytest.mark.parametrize("command", MAX_PAGES_COMMANDS, ids=lambda c: "_".join(c))
+@pytest.mark.parametrize("bad_max_pages", ["0", "-1"])
+def test_sync_rejects_non_positive_max_pages(tmp_path, monkeypatch, command, bad_max_pages):
+    db_path = tmp_path / "meta.duckdb"
+    calls = []
+    _capture_tournaments_call(monkeypatch, calls)
+
+    result = runner.invoke(app, [*command, "--db", str(db_path), "--max-pages", bad_max_pages])
+
+    assert result.exit_code != 0
+    assert calls == []

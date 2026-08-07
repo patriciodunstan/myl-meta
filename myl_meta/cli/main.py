@@ -45,6 +45,18 @@ RateOption = typer.Option(
     help="Requests por segundo contra la API (0.01-100).",
 )
 
+# None (el default) significa "recorrer todas las paginas" -- el comportamiento
+# actual, sin acotar. min=1 rechaza 0 y negativos: no tiene sentido pedir un
+# recorrido de cero o menos paginas, y dejarlo pasar en silencio terminaria
+# recorriendo cero paginas (0) o todas (negativos, si algun llamador tratara
+# el valor como "sin limite"). Igual que RateOption, la validacion vive en el
+# borde de la CLI para fallar temprano con un mensaje claro.
+MaxPagesOption = typer.Option(
+    None,
+    min=1,
+    help="Limite de paginas a recorrer contra la API (por defecto: todas).",
+)
+
 
 def _open(db: str):
     con = connect(Path(db))
@@ -65,10 +77,14 @@ def init(db: str = DEFAULT_DB) -> None:
 
 @sync_app.command("tournaments")
 def sync_tournaments_command(
-    db: str = DEFAULT_DB, rate: float = RateOption, game_id: int = 4, limit: int = 50
+    db: str = DEFAULT_DB,
+    rate: float = RateOption,
+    game_id: int = 4,
+    limit: int = 50,
+    max_pages: int | None = MaxPagesOption,
 ) -> None:
     con = _open(db)
-    result = sync_tournaments(_client(rate), con, game_id=game_id, limit=limit)
+    result = sync_tournaments(_client(rate), con, game_id=game_id, limit=limit, max_pages=max_pages)
     con.close()
     typer.echo(f"torneos: {result.fetched} traidos, {result.upserted} guardados")
 
@@ -95,12 +111,15 @@ def sync_standings_command(
 
 @sync_app.command("all")
 def sync_all_command(
-    db: str = DEFAULT_DB, rate: float = RateOption, format_name: str = PBR_FORMAT
+    db: str = DEFAULT_DB,
+    rate: float = RateOption,
+    format_name: str = PBR_FORMAT,
+    max_pages: int | None = MaxPagesOption,
 ) -> None:
     """Corre las tres ingestas en orden. Reanudable: repetirlo continua donde quedo."""
     con = _open(db)
     client = _client(rate)
-    tournaments = sync_tournaments(client, con)
+    tournaments = sync_tournaments(client, con, max_pages=max_pages)
     rounds = sync_rounds(client, con, format_name=format_name)
     standings = sync_standings(client, con, format_name=format_name)
     con.close()
