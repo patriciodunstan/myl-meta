@@ -66,7 +66,7 @@ Esto **confirma un riesgo que el propio diseño ya había anticipado** (`docs/su
 
 Intenté verificar esto con la query `allFormats { id name }` que el diseño menciona (línea 122), pero el gate la rechazó: `FORBIDDEN: Petición mal formateada` — el mismo error que devuelve una query de introspección (`__schema`). El servidor parece aceptar solo un conjunto fijo de operaciones conocidas (las que usa el SPA), no cualquier query sintácticamente válida. No pude confirmar el `id` numérico del formato "Racial Edición" por esta vía; solo el nombre, vía `TournamentListV2`.
 
-**Esto necesita confirmación humana antes de que Task 7/8 hardcodeen `PBR_FORMAT`.** No adiviné cuál de "Racial Edición" vs "Racial Libre" es "la" PBR — reporto la evidencia observada (91% reciente usa "Racial Edición") como la más fuerte, pero es una decisión de producto, no algo que pueda confirmar solo con estos datos.
+**Actualización — RESUELTO (no observado por mí; confirmado por el controller tras revisar este resultado):** el controller amplió la muestra a 150 torneos recientes de `gameId=4` y obtuvo esta distribución de `Format.name`: `Racial Edición` 136, `Racial Libre` 10, `Libre` 4. Con esa evidencia el partner humano decidió que el proyecto apunta **únicamente a `Format.name == "Racial Edición"`** (no a "Racial Libre"). Dejo mi razonamiento original arriba sin tocar porque llevó a la evidencia correcta (91/100 en mi muestra de 100), pero la decisión de producto —cuál de los dos formatos "Racial" es el objetivo— la tomó el humano con la muestra ampliada del controller, no yo.
 
 ---
 
@@ -91,7 +91,26 @@ Evidencia:
 
 **No puedo descartar con la evidencia que tengo que "Reportado" sea el estado que realmente significa "inmutable / listo para persistir".** También tiene casi todos sus `startDate` en el pasado (24/25), y semánticamente "reportado" (resultados reportados) podría ser el paso final de cierre en vez de un paso intermedio. Su `statusId` (6) es mayor que el de "Terminado" (5), lo que incluso podría sugerir que "Reportado" ocurre *después* de "Terminado" en el flujo (ej.: el evento termina, luego el organizador reporta oficialmente resultados). No tengo forma de confirmar el orden temporal real sin observar transiciones de estado de un mismo torneo a través del tiempo, algo que una sola corrida no puede darme.
 
-**Recomendación:** antes de que Task 7 fije `FINISHED_STATUSES`, confirmar con un humano (o con una muestra de torneos "Reportado" vistos de nuevo en un rango de días para ver si migran a "Terminado"). El valor `FINISHED_STATUSES = {"Finalizado"}` que usan los fixtures del plan (líneas 1690, 948) **no corresponde a ningún estado real observado** — "Finalizado" no aparece nunca en la salida de la API. Ese placeholder debe corregirse.
+Esto es lo que escribí originalmente, corriendo solo la muestra que yo mismo pude tomar. Queda tal cual arriba porque el razonamiento era correcto dada la evidencia que tenía — pero la ambigüedad que dejé abierta ya está resuelta, con evidencia que yo no observé.
+
+**RESUELTO (evidencia de un probe posterior del controller, no observada por mí en esta corrida).** El controller corrió una consulta de seguimiento sobre `gameId=4`: para dos torneos en cada estado, tomó la **última ronda** y contó los matches reportados. Salida real que el controller me reportó:
+
+```
+[Terminado] t=56483 'fecha 7 my little kioto'                     start=2026-08-06 rondas=3 ultima_ronda='Ronda 3' matches=4 reported=4 con_winner=4
+[Terminado] t=56486 'LIGA PBX - RACIAL EDICION - BLUE DRAGON ...'  start=2026-08-06 rondas=3 ultima_ronda='Ronda 3' matches=3 reported=3 con_winner=1
+[Reportado] t=52828 'Torneo nuevos jugadores PACmania 160526'      start=2026-08-16 rondas=4 ultima_ronda='Ronda 4' matches=9 reported=9 con_winner=9
+[Reportado] t=56370 'Primer Bloque I Agosto'                       start=2026-08-06 rondas=3 ultima_ronda='Ronda 3' matches=5 reported=5 con_winner=4
+```
+
+En los cuatro torneos, **el 100% de los matches de la última ronda están `reported`**, en ambos estados. Eso significa que "Terminado" y "Reportado" son ambos terminales — un torneo puede quedar en cualquiera de los dos sin que le falten resultados por reportar. La resolución que adoptó el partner humano es:
+
+```
+FINISHED_STATUSES = {"Terminado", "Reportado"}
+```
+
+no uno solo de los dos, como yo especulaba arriba.
+
+**Detalle residual para Task 7 (quarantine):** en dos de los cuatro torneos de la muestra del controller, hay matches `reported` con `con_winner` menor que `matches` — torneo 56486 (`matches=3`, `con_winner=1`) y torneo 56370 (`matches=5`, `con_winner=4`). Es decir, **un match puede estar `reported=1` y aun así no tener `winnerId`** (empate o bye). La lógica de cuarentena de Task 7 tiene que contemplar este caso explícitamente — un match reportado sin ganador no es un dato incompleto ni un error, es un resultado legítimo (empate/bye) que no debe rechazarse ni tratarse como pendiente.
 
 ---
 
@@ -118,11 +137,20 @@ total: 22217 pages: 1111
 | Valor que el plan asumía | Valor real observado | Fuente |
 |---|---|---|
 | `gameId = 1` (Mitos y Leyendas) | **`gameId = 4`**, `Game.name = "Primer Bloque"` (ningún juego se llama literalmente "Mitos y Leyendas") | §2 arriba |
-| `Format.name == "Primer Bloque Racial"` | **No existe ese string.** El formato real es `Format.name = "Racial Edición"` dentro de `gameId=4` (91% de los torneos recientes) | §3 arriba |
-| `FINISHED_STATUSES = {"Finalizado"}` | **"Finalizado" no existe.** Candidato principal: `"Terminado"` (evidencia moderada). Candidato alterno no descartado: `"Reportado"` | §4 arriba |
+| `Format.name == "Primer Bloque Racial"` | **No existe ese string.** El formato real es `gameId=4` + `Format.name = "Racial Edición"` (136/150 en la muestra ampliada del controller; el partner humano descartó "Racial Libre" como objetivo) | §3 arriba |
+| `FINISHED_STATUSES = {"Finalizado"}` | **"Finalizado" no existe.** Resuelto: `FINISHED_STATUSES = {"Terminado", "Reportado"}` (ambos terminales, evidencia del probe del controller) | §4 arriba |
 | — | Token de sesión: **no requerido** | §1 arriba |
 
 **Ninguno de estos tres valores del plan sobrevive la verificación tal como estaba escrito.** Esta es exactamente la situación que Task 3 existe para detectar antes de que Tasks 6–8 los hardcodeen.
+
+---
+
+## 6b. Hechos adicionales confirmados por el controller (no observados por mí)
+
+Estos dos hechos vienen de probes que el controller corrió después de mi entrega, no de esta corrida. Los registro aquí porque Tasks 5 y 7 dependen de ellos, dejando claro que no son parte de mi verificación original:
+
+- **`reported` y `draw` son enteros `0`/`1`, no booleanos.** Excerpt real de un payload de match que reportó el controller: `"reported": 1, "draw": 0, "dropPlayer": 0, "dropOpponent": 0`. El parseo en Task 5/7 debe tratar estos campos como `int`, no asumir `bool` de JSON.
+- **Decisión de formato objetivo confirmada:** con la muestra ampliada a 150 torneos recientes de `gameId=4`, la distribución de `Format.name` es `Racial Edición` 136, `Racial Libre` 10, `Libre` 4. El partner humano resolvió que el proyecto apunta **solo a `"Racial Edición"`** (ver §3).
 
 ---
 
