@@ -1,3 +1,5 @@
+import json
+
 from myl_meta.ingest.schemas import parse_player, parse_round_detail, parse_tournament
 
 PERSON = {
@@ -55,7 +57,7 @@ ROUND_DETAIL = {
             "tournamentId": 100,
             "roundId": 500,
             "table": 2,
-            "reported": False,
+            "reported": 0,
             "draw": 0,
             "playerId": 9,
             "opponentId": 10,
@@ -105,9 +107,29 @@ def test_parse_round_detail_extracts_matches_players_and_rejects():
     assert [match.id for match in matches] == [900]
     assert matches[0].player_race_id == 3
     assert matches[0].opponent_race_id == 5
+    assert matches[0].reported is True
+    assert matches[0].draw is False
     assert {player.id for player in players} == {7, 8, 9, 10}
     assert len(rejected) == 1
     assert rejected[0][1] == "sin ganador ni empate"
+
+
+def test_rejected_payload_never_carries_pii():
+    tainted = {
+        **ROUND_DETAIL,
+        "TournamentMatches": [{**ROUND_DETAIL["TournamentMatches"][1], "id": 904}],
+    }
+    _matches, _players, rejected = parse_round_detail(tainted, tournament_id=100)
+    assert len(rejected) == 1
+    payload, reason = rejected[0]
+    assert reason == "sin ganador ni empate"
+    serialised = json.dumps(payload)
+    assert "secreto@example.com" not in serialised
+    assert "+56900000000" not in serialised
+    assert "11111111-1" not in serialised
+    assert "email" not in serialised
+    assert "phone" not in serialised
+    assert "documentNumber" not in serialised
 
 
 def test_a_bye_is_kept_not_rejected():
@@ -119,7 +141,7 @@ def test_a_bye_is_kept_not_rejected():
                 "id": 902,
                 "opponentId": None,
                 "Opponent": None,
-                "winnerId": 9,
+                "winnerId": None,
                 "loserId": None,
             }
         ],

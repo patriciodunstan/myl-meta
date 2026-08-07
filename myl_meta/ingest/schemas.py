@@ -126,6 +126,51 @@ def _is_playable(raw_match: dict[str, Any]) -> str | None:
     return "sin ganador ni empate"
 
 
+def _scrub_side_for_quarantine(raw_side: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Reduce un bloque Player/Opponent a los mismos campos que parse_player
+    ya conserva. Nunca copia el bloque original: por eso el Person anidado
+    tampoco puede filtrar email/phone/documentNumber a cuarentena."""
+    if not raw_side:
+        return None
+    raw_person = raw_side.get("Person")
+    return {
+        "id": raw_side.get("id"),
+        "raceId": raw_side.get("raceId"),
+        "Person": None
+        if not raw_person
+        else {
+            "id": raw_person.get("id"),
+            "code": raw_person.get("code"),
+            "fullName": raw_person.get("fullName"),
+            "urlAvatar": raw_person.get("urlAvatar"),
+        },
+    }
+
+
+def _scrub_match_for_quarantine(raw_match: dict[str, Any]) -> dict[str, Any]:
+    """Payload de cuarentena reconstruido desde una whitelist de campos
+    estructurales, igual que los parsers reales. No se arma borrando claves
+    de raw_match: eso seria un blocklist, tan fragil como el bug que corrige."""
+    return {
+        "id": raw_match.get("id"),
+        "tournamentId": raw_match.get("tournamentId"),
+        "roundId": raw_match.get("roundId"),
+        "table": raw_match.get("table"),
+        "reported": raw_match.get("reported"),
+        "draw": raw_match.get("draw"),
+        "playerId": raw_match.get("playerId"),
+        "opponentId": raw_match.get("opponentId"),
+        "winnerId": raw_match.get("winnerId"),
+        "loserId": raw_match.get("loserId"),
+        "winnerVictories": raw_match.get("winnerVictories"),
+        "loserVictories": raw_match.get("loserVictories"),
+        "dropPlayer": raw_match.get("dropPlayer"),
+        "dropOpponent": raw_match.get("dropOpponent"),
+        "Player": _scrub_side_for_quarantine(raw_match.get("Player")),
+        "Opponent": _scrub_side_for_quarantine(raw_match.get("Opponent")),
+    }
+
+
 def parse_round_detail(
     raw: dict[str, Any],
     tournament_id: int,
@@ -140,7 +185,7 @@ def parse_round_detail(
                 players[player.id] = player
         reason = _is_playable(raw_match)
         if reason:
-            rejected.append((raw_match, reason))
+            rejected.append((_scrub_match_for_quarantine(raw_match), reason))
             continue
         matches.append(
             Match(
