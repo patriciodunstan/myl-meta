@@ -262,8 +262,15 @@ def test_parse_round_detail_maps_every_match_field_without_transposition():
                 "loserId": 35,
                 "winnerVictories": 36,
                 "loserVictories": 37,
-                "dropPlayer": True,
-                "dropOpponent": False,
+                # reported/draw/dropPlayer/dropOpponent son 4 booleanos: con
+                # solo 2 valores posibles, algun par siempre va a coincidir
+                # (pigeonhole). Esta combinacion minimiza el dano: separa
+                # los dos pares mas propensos a transponerse por error --
+                # reported/dropPlayer y draw/dropOpponent, cada uno mapeado
+                # de forma independiente en parse_round_detail -- para que
+                # intercambiar cualquiera de esos dos pares rompa un assert.
+                "dropPlayer": False,
+                "dropOpponent": True,
                 "Player": {"id": 32, "raceId": 38, "Person": {"id": 32, "fullName": "P32"}},
                 "Opponent": {"id": 33, "raceId": 39, "Person": {"id": 33, "fullName": "P33"}},
             }
@@ -287,8 +294,8 @@ def test_parse_round_detail_maps_every_match_field_without_transposition():
     assert match_.loser_victories == 37
     assert match_.player_race_id == 38
     assert match_.opponent_race_id == 39
-    assert match_.drop_player is True
-    assert match_.drop_opponent is False
+    assert match_.drop_player is False
+    assert match_.drop_opponent is True
 
 
 def test_parse_standing_maps_every_field_without_transposition():
