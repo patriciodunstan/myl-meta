@@ -1,6 +1,12 @@
 import json
 
-from myl_meta.ingest.schemas import parse_player, parse_round_detail, parse_tournament
+from myl_meta.ingest.schemas import (
+    parse_player,
+    parse_round,
+    parse_round_detail,
+    parse_standing,
+    parse_tournament,
+)
 
 PERSON = {
     "id": 7,
@@ -25,7 +31,7 @@ TOURNAMENT = {
     "Store": {"name": "Tienda Central"},
     "Format": {"name": "Racial Edición"},
     "TournamentType": {"name": "Regional"},
-    "Game": {"id": 1, "name": "Mitos y Leyendas"},
+    "Game": {"id": 4, "name": "Primer Bloque"},
 }
 
 ROUND_DETAIL = {
@@ -92,7 +98,7 @@ def test_parse_tournament_flattens_nested_names():
     assert tournament.format_name == "Racial Edición"
     assert tournament.status_name == "Terminado"
     assert tournament.store_name == "Tienda Central"
-    assert tournament.game_id == 1
+    assert tournament.game_id == 4
     assert tournament.start_date.year == 2026
 
 
@@ -159,3 +165,160 @@ def test_a_draw_is_kept_without_winner():
     matches, _players, rejected = parse_round_detail(drawn, tournament_id=100)
     assert [match.id for match in matches] == [903]
     assert rejected == []
+
+
+# --- Fix 1/2: pin de cada mapeo campo-a-campo ---------------------------
+#
+# Los tests de arriba prueban forma y comportamiento (bye, draw, PII), pero
+# ninguno pin-ea que cada campo llegue a su destino correcto: harian pasar
+# igual una version de schemas.py que intercambiara winnerVictories con
+# loserVictories, o pgw con ogw, invirtiendo en silencio el resultado
+# central del proyecto (la estimacion de quien gana el primer juego, que se
+# deriva de esa distribucion 2-0 vs 2-1).
+#
+# Cada fixture de aca usa un valor distinto y reconocible por campo -- no
+# numeros repetidos -- para que CUALQUIER transposicion de dos campos rompa
+# al menos un assert. (Ver el "mutation check" en el reporte final: se
+# transpuso winner_victories/loser_victories a mano, se corrio la suite, y
+# fallo un test de este bloque.)
+
+
+def test_parse_tournament_maps_every_field_without_transposition():
+    raw = {
+        "id": 111,
+        "name": "Tour-Name-A",
+        "startDate": "2020-01-02T03:04:05.000Z",
+        "rounds": 7,
+        "maxPlayers": 64,
+        "isPresential": True,
+        "isPrivate": False,
+        "statusId": 21,
+        "TournamentStatus": {"name": "EstadoX"},
+        "Store": {"name": "TiendaY"},
+        "Format": {"name": "FormatoZ"},
+        "TournamentType": {"name": "TipoW"},
+        "Game": {"id": 4, "name": "Primer Bloque"},
+    }
+    tournament = parse_tournament(raw)
+    assert tournament.id == 111
+    assert tournament.name == "Tour-Name-A"
+    assert (
+        tournament.start_date.year,
+        tournament.start_date.month,
+        tournament.start_date.day,
+        tournament.start_date.hour,
+        tournament.start_date.minute,
+        tournament.start_date.second,
+    ) == (2020, 1, 2, 3, 4, 5)
+    assert tournament.rounds == 7
+    assert tournament.max_players == 64
+    assert tournament.is_presential is True
+    assert tournament.is_private is False
+    assert tournament.status_id == 21
+    assert tournament.status_name == "EstadoX"
+    assert tournament.store_name == "TiendaY"
+    assert tournament.format_name == "FormatoZ"
+    assert tournament.type_name == "TipoW"
+    assert tournament.game_id == 4
+    assert tournament.game_name == "Primer Bloque"
+
+
+def test_parse_round_maps_every_field_without_transposition():
+    raw = {
+        "id": 555,
+        "name": "RondaQ",
+        "sortOrder": 3,
+        "statusId": 9,
+        "totalMatches": 12,
+    }
+    round_ = parse_round(raw, tournament_id=111)
+    assert round_.id == 555
+    assert round_.tournament_id == 111
+    assert round_.name == "RondaQ"
+    assert round_.sort_order == 3
+    assert round_.status_id == 9
+    assert round_.total_matches == 12
+
+
+def test_parse_round_detail_maps_every_match_field_without_transposition():
+    raw = {
+        "id": 555,
+        "name": "RondaQ",
+        "sortOrder": 3,
+        "statusId": 9,
+        "TournamentMatches": [
+            {
+                "id": 9001,
+                "tournamentId": 111,
+                "roundId": 556,  # distinto del "id" de la ronda (555): si el
+                # parser cayera al fallback `raw["id"]` en vez de leer
+                # roundId, este test lo detectaria.
+                "table": 31,
+                "reported": True,
+                "draw": False,
+                "playerId": 32,
+                "opponentId": 33,
+                "winnerId": 34,
+                "loserId": 35,
+                "winnerVictories": 36,
+                "loserVictories": 37,
+                "dropPlayer": True,
+                "dropOpponent": False,
+                "Player": {"id": 32, "raceId": 38, "Person": {"id": 32, "fullName": "P32"}},
+                "Opponent": {"id": 33, "raceId": 39, "Person": {"id": 33, "fullName": "P33"}},
+            }
+        ],
+    }
+    matches, _players, rejected = parse_round_detail(raw, tournament_id=111)
+    assert rejected == []
+    assert len(matches) == 1
+    match_ = matches[0]
+    assert match_.id == 9001
+    assert match_.tournament_id == 111
+    assert match_.round_id == 556
+    assert match_.table_no == 31
+    assert match_.reported is True
+    assert match_.draw is False
+    assert match_.player_id == 32
+    assert match_.opponent_id == 33
+    assert match_.winner_id == 34
+    assert match_.loser_id == 35
+    assert match_.winner_victories == 36
+    assert match_.loser_victories == 37
+    assert match_.player_race_id == 38
+    assert match_.opponent_race_id == 39
+    assert match_.drop_player is True
+    assert match_.drop_opponent is False
+
+
+def test_parse_standing_maps_every_field_without_transposition():
+    raw = {
+        "Standing": [
+            {
+                "id": 61,
+                "playerId": 62,
+                "position": 63,
+                "points": 64,
+                "omw": 0.65,
+                "pgw": 0.66,
+                "ogw": 0.67,
+                "TournamentPlayer": {
+                    "id": 62,
+                    "raceId": 68,
+                    "Person": {"id": 62, "fullName": "P62"},
+                },
+            }
+        ]
+    }
+    standings, _players = parse_standing(raw, tournament_id=111, round_id=556)
+    assert len(standings) == 1
+    standing = standings[0]
+    assert standing.tournament_id == 111
+    assert standing.round_id == 556
+    assert standing.player_id == 62
+    assert standing.position == 63
+    assert standing.points == 64
+    assert standing.omw == 0.65
+    assert standing.pgw == 0.66
+    assert standing.ogw == 0.67
+    assert standing.race_id == 68
