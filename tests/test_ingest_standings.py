@@ -150,6 +150,74 @@ def test_tournament_without_rounds_does_not_crash(tmp_path):
     connection.close()
 
 
+def test_non_terminal_tournament_is_not_fetched_for_standings_at_all(tmp_path):
+    """Fix 3: un torneo no terminal ('Iniciado') tiene rondas pero ningun
+    round es realmente 'el final' todavia. sync_standings no debe pedirle
+    standing a la API para el, ni insertar filas para el: hacerlo produce
+    una fila que nadie puede confiar en que sea la definitiva, y que ademas
+    puede quedar huerfana bajo un round_id que ya no es el ultimo (ver el
+    resto de este archivo)."""
+    connection = connect(tmp_path / "non_terminal.duckdb")
+    migrate(connection)
+    upsert(
+        connection,
+        "tournaments",
+        [{"id": 402, "format_name": "Racial Edición", "status_name": "Iniciado"}],
+        keys=["id"],
+    )
+    upsert(
+        connection,
+        "rounds",
+        [{"id": 920, "tournament_id": 402, "name": "R1", "sort_order": 1}],
+        keys=["id"],
+    )
+
+    client = FakeClient({920: {"Standing": [standing_row(7, 1)]}})
+    result = sync_standings(client, connection)
+
+    assert client.calls == []
+    assert result.fetched == 0
+    assert connection.execute("SELECT count(*) FROM standings").fetchone()[0] == 0
+    connection.close()
+
+
+def test_rerunning_after_tournament_turns_terminal_ingests_it(tmp_path):
+    """Complemento del test anterior: en cuanto el torneo pasa a un estado
+    terminal, la siguiente corrida si debe traer y guardar su standing."""
+    connection = connect(tmp_path / "turns_terminal.duckdb")
+    migrate(connection)
+    upsert(
+        connection,
+        "tournaments",
+        [{"id": 403, "format_name": "Racial Edición", "status_name": "Iniciado"}],
+        keys=["id"],
+    )
+    upsert(
+        connection,
+        "rounds",
+        [{"id": 921, "tournament_id": 403, "name": "R1", "sort_order": 1}],
+        keys=["id"],
+    )
+
+    client_1 = FakeClient({921: {"Standing": [standing_row(7, 1)]}})
+    sync_standings(client_1, connection)
+    assert client_1.calls == []
+
+    connection.execute("UPDATE tournaments SET status_name = 'Terminado' WHERE id = 403")
+    client_2 = FakeClient({921: {"Standing": [standing_row(7, 1)]}})
+    result = sync_standings(client_2, connection)
+
+    assert client_2.calls == [{"tournamentId": 403, "roundId": 921}]
+    assert result.fetched == 1
+    assert (
+        connection.execute(
+            "SELECT count(*) FROM standings WHERE tournament_id = 403"
+        ).fetchone()[0]
+        == 1
+    )
+    connection.close()
+
+
 def test_empty_standing_list_does_not_crash(con):
     client = FakeClient({501: {"Standing": []}})
     result = sync_standings(client, con)
@@ -195,15 +263,18 @@ def test_sync_twice_with_tied_rounds_fed_in_different_order_leaves_no_orphan(tmp
     incluye round_id, la fila de la ronda descartada quedaria huerfana en
     vez de ser reemplazada. No basta con verificar que ronda se eligio una
     vez: hay que correr sync dos veces con orden distinto y verificar que
-    standings no acumula filas huerfanas."""
+    standings no acumula filas huerfanas.
+
+    El torneo es "Terminado" desde el principio (sync_standings ya no toca
+    torneos no terminales, ver Fix 3); la segunda corrida se fuerza
+    reseteando standings_synced a mano, igual que en
+    test_sync_twice_does_not_duplicate_standings."""
     connection = connect(tmp_path / "tie_twice.duckdb")
     migrate(connection)
-    # Torneo "Iniciado" (no terminal): standings_synced nunca se marca TRUE,
-    # asi que una segunda corrida vuelve a consultar el standing.
     upsert(
         connection,
         "tournaments",
-        [{"id": 401, "format_name": "Racial Edición", "status_name": "Iniciado"}],
+        [{"id": 401, "format_name": "Racial Edición", "status_name": "Terminado"}],
         keys=["id"],
     )
 
@@ -227,8 +298,10 @@ def test_sync_twice_with_tied_rounds_fed_in_different_order_leaves_no_orphan(tmp
         == 1
     )
 
-    # Segunda corrida: se borran y reinsertan las mismas rondas en orden
-    # fisico inverso, simulando que el orden de llegada de filas cambio.
+    # Segunda corrida: se fuerza reprocesar el torneo, y se borran y
+    # reinsertan las mismas rondas en orden fisico inverso, simulando que
+    # el orden de llegada de filas cambio.
+    connection.execute("UPDATE tournaments SET standings_synced = FALSE WHERE id = 401")
     connection.execute("DELETE FROM rounds WHERE tournament_id = 401")
     upsert(
         connection,
