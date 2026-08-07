@@ -24,9 +24,14 @@ query TournamentListV2($TournamentListInputV2: TournamentListInputV2!) {
 
 def main() -> None:
     client = MylClient(token=os.environ.get("MYL_TOKEN"), rate_per_sec=1.0)
+    # gameId=4 es "Primer Bloque", el juego objetivo del proyecto. gameId=1
+    # fue la suposicion original del brief ("Mitos y Leyendas"); el propio
+    # gate F0 la descarto con evidencia real (docs/f0-resultado.md, S2):
+    # gameId=1 resulta ser "Imperio", no el formato que este proyecto
+    # analiza. No "corregir" esto de vuelta a 1.
     data = client.execute(
         TOURNAMENTS,
-        {"TournamentListInputV2": {"gameId": 1, "page": 1, "limit": 20, "date": "DESC"}},
+        {"TournamentListInputV2": {"gameId": 4, "page": 1, "limit": 20, "date": "DESC"}},
     )
     block = data["TournamentListV2"]
     print("status:", block["status"])

@@ -35,7 +35,7 @@ def tournament(identifier, format_name="Racial Edición"):
         "startDate": "2026-03-14T18:00:00.000Z",
         "Format": {"name": format_name},
         "TournamentStatus": {"name": "Terminado"},
-        "Game": {"id": 1, "name": "Mitos y Leyendas"},
+        "Game": {"id": 4, "name": "Primer Bloque"},
     }
 
 
