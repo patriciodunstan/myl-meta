@@ -18,22 +18,10 @@ query TournamentListV2($TournamentListInputV2: TournamentListInputV2!) {
 }
 """
 
-ROUNDS = """
-query allTournamentRounds($tournamentId: Int!, $paginate: Int) {
-  allTournamentRounds(
-    filter: { tournamentId: $tournamentId }
-    orderBy: sortOrder_ASC
-    paginate: $paginate
-  ) {
+ROUNDS_BATCH = """
+query allTournamentRounds($ids: [Int!]) {
+  allTournamentRounds(filter: { tournamentId_in: $ids }, orderBy: sortOrder_ASC, paginate: 999) {
     id name sortOrder statusId totalMatches tournamentId
-  }
-}
-"""
-
-ROUND_DETAIL = """
-query TournamentRound($id: Int!) {
-  TournamentRound(id: $id) {
-    id name sortOrder statusId
     TournamentMatches(paginate: 99999) {
       id tournamentId roundId table reported draw
       dropPlayer dropOpponent winnerVictories loserVictories

@@ -6,7 +6,7 @@ from pathlib import Path
 import typer
 
 from myl_meta.client.graphql import MylClient
-from myl_meta.ingest.rounds import PBR_FORMAT, sync_rounds
+from myl_meta.ingest.rounds import DEFAULT_BATCH_SIZE, PBR_FORMAT, sync_rounds
 from myl_meta.ingest.standings import sync_standings
 from myl_meta.ingest.tournaments import sync_tournaments
 from myl_meta.storage.db import connect, migrate
@@ -57,6 +57,17 @@ MaxPagesOption = typer.Option(
     help="Limite de paginas a recorrer contra la API (por defecto: todas).",
 )
 
+# 100 es el tamano de lote medido como el mejor compromiso entre numero de
+# requests y duracion de cada uno (100 torneos: ~4.9s por request; 300: ~14.7s,
+# server-side mas pesado). min=1 rechaza 0 y negativos por la misma razon que
+# MaxPagesOption: dejarlos pasar terminaria pidiendo lotes vacios o con un
+# significado ambiguo de "sin limite".
+BatchSizeOption = typer.Option(
+    DEFAULT_BATCH_SIZE,
+    min=1,
+    help="Torneos por lote al sincronizar rondas (por defecto: 100).",
+)
+
 
 def _open(db: str):
     con = connect(Path(db))
@@ -91,12 +102,18 @@ def sync_tournaments_command(
 
 @sync_app.command("rounds")
 def sync_rounds_command(
-    db: str = DEFAULT_DB, rate: float = RateOption, format_name: str = PBR_FORMAT
+    db: str = DEFAULT_DB,
+    rate: float = RateOption,
+    format_name: str = PBR_FORMAT,
+    batch_size: int = BatchSizeOption,
 ) -> None:
     con = _open(db)
-    result = sync_rounds(_client(rate), con, format_name=format_name)
+    result = sync_rounds(_client(rate), con, format_name=format_name, batch_size=batch_size)
     con.close()
-    typer.echo(f"matches: {result.upserted} guardados, {result.quarantined} en cuarentena")
+    typer.echo(
+        f"matches: {result.upserted} guardados, {result.quarantined} en cuarentena"
+        f" ({result.failed_batches} lotes fallidos)"
+    )
 
 
 @sync_app.command("standings")
@@ -115,17 +132,19 @@ def sync_all_command(
     rate: float = RateOption,
     format_name: str = PBR_FORMAT,
     max_pages: int | None = MaxPagesOption,
+    batch_size: int = BatchSizeOption,
 ) -> None:
     """Corre las tres ingestas en orden. Reanudable: repetirlo continua donde quedo."""
     con = _open(db)
     client = _client(rate)
     tournaments = sync_tournaments(client, con, max_pages=max_pages)
-    rounds = sync_rounds(client, con, format_name=format_name)
+    rounds = sync_rounds(client, con, format_name=format_name, batch_size=batch_size)
     standings = sync_standings(client, con, format_name=format_name)
     con.close()
     typer.echo(
         f"torneos {tournaments.upserted} | matches {rounds.upserted}"
-        f" (cuarentena {rounds.quarantined}) | standings {standings.upserted}"
+        f" (cuarentena {rounds.quarantined}, {rounds.failed_batches} lotes fallidos)"
+        f" | standings {standings.upserted}"
     )
 
 

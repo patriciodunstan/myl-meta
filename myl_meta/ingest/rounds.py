@@ -1,12 +1,17 @@
-"""Ingesta de rondas y matches. Solo para el formato objetivo: es la parte
-cara (un request por ronda)."""
-from myl_meta.ingest.queries import ROUND_DETAIL, ROUNDS
+"""Ingesta de rondas y matches, en lotes de torneos: un unico
+allTournamentRounds(tournamentId_in: [...]) por lote trae las rondas de
+varios torneos con TournamentMatches ya anidado, en vez de un request por
+torneo mas un request por ronda."""
+from collections.abc import Iterable
+
+from myl_meta.ingest.queries import ROUNDS_BATCH
 from myl_meta.ingest.result import SyncResult
 from myl_meta.ingest.schemas import parse_round, parse_round_detail
 from myl_meta.storage.repositories import quarantine, save_raw, upsert
 
 PBR_FORMAT = "Racial Edición"
 FINISHED_STATUSES = {"Terminado", "Reportado"}
+DEFAULT_BATCH_SIZE = 100
 
 
 def pending_tournament_ids(con, format_name: str) -> list[int]:
@@ -28,28 +33,35 @@ def _is_finished(con, tournament_id: int, finished_statuses: set[str]) -> bool:
     return bool(row) and row[0] in finished_statuses
 
 
-def sync_rounds(
-    client,
-    con,
-    format_name: str = PBR_FORMAT,
-    finished_statuses: set[str] | None = None,
-) -> SyncResult:
-    finished = finished_statuses if finished_statuses is not None else FINISHED_STATUSES
+def _batches(ids: list[int], batch_size: int) -> Iterable[list[int]]:
+    for start in range(0, len(ids), batch_size):
+        yield ids[start : start + batch_size]
+
+
+def _sync_batch(client, con, batch_ids: list[int], finished: set[str]) -> SyncResult:
+    """Trae y persiste un lote. Corre dentro de una transaccion: si algo
+    falla a mitad de camino, nada de lo que este lote iba a escribir queda
+    a medias, y el llamador puede reintentar el lote completo mas tarde."""
+    raw_rounds = client.execute(ROUNDS_BATCH, {"ids": batch_ids})["allTournamentRounds"] or []
+    rounds_by_tournament: dict[int, list] = {tournament_id: [] for tournament_id in batch_ids}
+    for raw_round in raw_rounds:
+        rounds_by_tournament.setdefault(raw_round.get("tournamentId"), []).append(raw_round)
+
     result = SyncResult()
-    for tournament_id in pending_tournament_ids(con, format_name):
-        raw_rounds = client.execute(
-            ROUNDS, {"tournamentId": tournament_id, "paginate": 999}
-        )["allTournamentRounds"] or []
+    for tournament_id in batch_ids:
+        tournament_rounds = rounds_by_tournament.get(tournament_id, [])
         upsert(
             con,
             "rounds",
-            [parse_round(raw, tournament_id).model_dump() for raw in raw_rounds],
+            [parse_round(raw, tournament_id).model_dump() for raw in tournament_rounds],
             keys=["id"],
         )
-        for raw_round in raw_rounds:
-            detail = client.execute(ROUND_DETAIL, {"id": raw_round["id"]})["TournamentRound"]
-            save_raw(con, "round", str(raw_round["id"]), detail)
-            matches, players, rejected = parse_round_detail(detail, tournament_id)
+        for raw_round in tournament_rounds:
+            # Clave estable: el id de la ronda, no el lote (la membresia de
+            # un lote varia entre corridas y rompería la idempotencia de la
+            # capa raw si se usara como parte de la clave).
+            save_raw(con, "round", str(raw_round["id"]), raw_round)
+            matches, players, rejected = parse_round_detail(raw_round, tournament_id)
             upsert(con, "players", [player.model_dump() for player in players], keys=["id"])
             upsert(con, "matches", [m.model_dump() for m in matches], keys=["id"])
             for scrubbed_match, reason in rejected:
@@ -59,4 +71,26 @@ def sync_rounds(
             )
         if _is_finished(con, tournament_id, finished):
             con.execute("UPDATE tournaments SET rounds_synced = TRUE WHERE id = ?", [tournament_id])
+    return result
+
+
+def sync_rounds(
+    client,
+    con,
+    format_name: str = PBR_FORMAT,
+    finished_statuses: set[str] | None = None,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+) -> SyncResult:
+    finished = finished_statuses if finished_statuses is not None else FINISHED_STATUSES
+    result = SyncResult()
+    for batch_ids in _batches(pending_tournament_ids(con, format_name), batch_size):
+        con.execute("BEGIN TRANSACTION")
+        try:
+            result = result + _sync_batch(client, con, batch_ids, finished)
+        except Exception as exc:  # noqa: BLE001 - un lote no debe tumbar la corrida completa
+            con.execute("ROLLBACK")
+            print(f"lote fallido (torneos {batch_ids}): {exc}")
+            result = result + SyncResult(failed_batches=1)
+        else:
+            con.execute("COMMIT")
     return result

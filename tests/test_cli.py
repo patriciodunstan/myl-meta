@@ -193,3 +193,58 @@ def test_sync_rejects_non_positive_max_pages(tmp_path, monkeypatch, command, bad
 
     assert result.exit_code != 0
     assert calls == []
+
+
+BATCH_SIZE_COMMANDS = [
+    ["sync", "rounds"],
+    ["sync", "all"],
+]
+
+
+def _capture_rounds_call(monkeypatch, calls):
+    def fake_sync_rounds(*args, **kwargs):
+        calls.append(kwargs)
+        return SyncResult()
+
+    monkeypatch.setattr(cli_main, "sync_tournaments", lambda *a, **k: SyncResult())
+    monkeypatch.setattr(cli_main, "sync_rounds", fake_sync_rounds)
+    monkeypatch.setattr(cli_main, "sync_standings", lambda *a, **k: SyncResult())
+
+
+@pytest.mark.parametrize("command", BATCH_SIZE_COMMANDS, ids=lambda c: "_".join(c))
+def test_sync_passes_batch_size_through_to_sync_rounds(tmp_path, monkeypatch, command):
+    db_path = tmp_path / "meta.duckdb"
+    calls = []
+    _capture_rounds_call(monkeypatch, calls)
+
+    result = runner.invoke(app, [*command, "--db", str(db_path), "--batch-size", "25"])
+
+    assert result.exit_code == 0
+    assert len(calls) == 1
+    assert calls[0]["batch_size"] == 25
+
+
+@pytest.mark.parametrize("command", BATCH_SIZE_COMMANDS, ids=lambda c: "_".join(c))
+def test_sync_omitting_batch_size_passes_the_default_of_100(tmp_path, monkeypatch, command):
+    db_path = tmp_path / "meta.duckdb"
+    calls = []
+    _capture_rounds_call(monkeypatch, calls)
+
+    result = runner.invoke(app, [*command, "--db", str(db_path)])
+
+    assert result.exit_code == 0
+    assert len(calls) == 1
+    assert calls[0]["batch_size"] == 100
+
+
+@pytest.mark.parametrize("command", BATCH_SIZE_COMMANDS, ids=lambda c: "_".join(c))
+@pytest.mark.parametrize("bad_batch_size", ["0", "-1"])
+def test_sync_rejects_non_positive_batch_size(tmp_path, monkeypatch, command, bad_batch_size):
+    db_path = tmp_path / "meta.duckdb"
+    calls = []
+    _capture_rounds_call(monkeypatch, calls)
+
+    result = runner.invoke(app, [*command, "--db", str(db_path), "--batch-size", bad_batch_size])
+
+    assert result.exit_code != 0
+    assert calls == []
