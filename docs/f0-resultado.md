@@ -43,7 +43,7 @@ No existe ningún `gameId` cuyo `Game.name` sea literalmente "Mitos y Leyendas".
 
 Evidencia de que `gameId=4` es el correcto: el nombre del juego coincide letra por letra con la primera mitad de "Primer Bloque Racial", y sus torneos más recientes tienen nombres como "Primer Bloque IV Agosto", "Liga Primer Bloque Hydra Store", "avanzado pb agosto" — todos alineados con el formato objetivo del proyecto.
 
-**Impacto:** el placeholder `gameId=1` usado en los fixtures de tests de Tasks 6–8 (ej. línea 1371, 1511 del plan) es incorrecto y debe corregirse a `gameId=4` antes de esas tasks.
+**Impacto:** el placeholder `gameId=1` usado en los fixtures de tests de Tasks 6–8 (ej. línea 1369–1371 del plan: `sync_tournaments(client, con, game_id=1, limit=50)` / `assert sent == {"gameId": 1, ...}`; también línea 952: `"Game": {"id": 1, "name": "Mitos y Leyendas"}`) es incorrecto y debe corregirse a `gameId=4` antes de esas tasks. (La línea 1511 del plan usa un parámetro `game_id` genérico, no un valor hardcodeado — no es un ejemplo de este problema.)
 
 ---
 
