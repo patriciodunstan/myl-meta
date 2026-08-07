@@ -1,0 +1,117 @@
+"""CLI de myl-meta."""
+import os
+from pathlib import Path
+
+import typer
+
+from myl_meta.client.graphql import MylClient
+from myl_meta.ingest.rounds import PBR_FORMAT, sync_rounds
+from myl_meta.ingest.standings import sync_standings
+from myl_meta.ingest.tournaments import sync_tournaments
+from myl_meta.storage.db import connect, migrate
+
+app = typer.Typer(help="Analitica del metajuego competitivo de Mitos y Leyendas")
+sync_app = typer.Typer(help="Ingesta desde torneos.myl.cl")
+check_app = typer.Typer(help="Verificaciones sobre la data ingerida")
+app.add_typer(sync_app, name="sync")
+app.add_typer(check_app, name="check")
+
+DEFAULT_DB = "data/myl_meta.duckdb"
+
+# min=0.01 evita que --rate 0 (o negativo) desactive el rate limiting: en
+# RateLimiter, rate_per_sec <= 0 se traduce en intervalo 0, es decir sin
+# limite. No debe existir forma de pedirle eso a la API en vivo.
+RateOption = typer.Option(1.0, min=0.01, help="Requests por segundo contra la API.")
+
+
+def _open(db: str):
+    con = connect(Path(db))
+    migrate(con)
+    return con
+
+
+def _client(rate: float) -> MylClient:
+    return MylClient(token=os.environ.get("MYL_TOKEN"), rate_per_sec=rate)
+
+
+@app.command()
+def init(db: str = DEFAULT_DB) -> None:
+    """Crea la base y su esquema."""
+    _open(db).close()
+    typer.echo(f"base lista en {db}")
+
+
+@sync_app.command("tournaments")
+def sync_tournaments_command(
+    db: str = DEFAULT_DB, rate: float = RateOption, game_id: int = 4, limit: int = 50
+) -> None:
+    con = _open(db)
+    result = sync_tournaments(_client(rate), con, game_id=game_id, limit=limit)
+    con.close()
+    typer.echo(f"torneos: {result.fetched} traidos, {result.upserted} guardados")
+
+
+@sync_app.command("rounds")
+def sync_rounds_command(
+    db: str = DEFAULT_DB, rate: float = RateOption, format_name: str = PBR_FORMAT
+) -> None:
+    con = _open(db)
+    result = sync_rounds(_client(rate), con, format_name=format_name)
+    con.close()
+    typer.echo(f"matches: {result.upserted} guardados, {result.quarantined} en cuarentena")
+
+
+@sync_app.command("standings")
+def sync_standings_command(
+    db: str = DEFAULT_DB, rate: float = RateOption, format_name: str = PBR_FORMAT
+) -> None:
+    con = _open(db)
+    result = sync_standings(_client(rate), con, format_name=format_name)
+    con.close()
+    typer.echo(f"standings: {result.upserted} guardados")
+
+
+@sync_app.command("all")
+def sync_all_command(
+    db: str = DEFAULT_DB, rate: float = RateOption, format_name: str = PBR_FORMAT
+) -> None:
+    """Corre las tres ingestas en orden. Reanudable: repetirlo continua donde quedo."""
+    con = _open(db)
+    client = _client(rate)
+    tournaments = sync_tournaments(client, con)
+    rounds = sync_rounds(client, con, format_name=format_name)
+    standings = sync_standings(client, con, format_name=format_name)
+    con.close()
+    typer.echo(
+        f"torneos {tournaments.upserted} | matches {rounds.upserted}"
+        f" (cuarentena {rounds.quarantined}) | standings {standings.upserted}"
+    )
+
+
+@check_app.command("bo3")
+def check_bo3(db: str = DEFAULT_DB) -> None:
+    """Valida el supuesto del spec: los matches se juegan al mejor de 3."""
+    con = _open(db)
+    rows = con.execute(
+        """
+        SELECT winner_victories, loser_victories, count(*) AS total
+        FROM matches
+        WHERE winner_victories IS NOT NULL
+        GROUP BY 1, 2
+        ORDER BY total DESC
+        """
+    ).fetchall()
+    con.close()
+    total = sum(row[2] for row in rows)
+    if total == 0:
+        typer.echo("sin matches con marcador registrado")
+        return
+    for winner_victories, loser_victories, count in rows:
+        share = 100 * count / total
+        typer.echo(f"{winner_victories}-{loser_victories}: {count} ({share:.1f}%)")
+    bo3 = sum(row[2] for row in rows if row[0] == 2 and row[1] in (0, 1))
+    if bo3 / total < 0.9:
+        typer.echo(
+            f"AVISO: solo {100 * bo3 / total:.1f}% de los matches son 2-0 o 2-1;"
+            " no son al mejor de 3 y la metrica del dado derivado no aplica a todos"
+        )
