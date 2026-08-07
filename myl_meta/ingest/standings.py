@@ -7,13 +7,18 @@ from myl_meta.storage.repositories import save_raw, upsert
 
 
 def _pending(con, format_name: str) -> list[tuple[int, int, str | None]]:
+    # ORDER BY r.sort_order DESC, r.id DESC makes the pick total: if two
+    # rounds of the same tournament share a sort_order, the higher round id
+    # wins on every run, regardless of the order rows come back from the DB.
     rows = con.execute(
         """
-        SELECT t.id, max_by(r.id, r.sort_order) AS last_round_id, any_value(t.status_name)
+        SELECT t.id, r.id AS last_round_id, t.status_name
         FROM tournaments t
         JOIN rounds r ON r.tournament_id = t.id
         WHERE t.format_name = ? AND NOT COALESCE(t.standings_synced, FALSE)
-        GROUP BY t.id
+        QUALIFY row_number() OVER (
+            PARTITION BY t.id ORDER BY r.sort_order DESC, r.id DESC
+        ) = 1
         ORDER BY t.id
         """,
         [format_name],

@@ -155,3 +155,96 @@ def test_empty_standing_list_does_not_crash(con):
     result = sync_standings(client, con)
     assert result.fetched == 0
     assert con.execute("SELECT count(*) FROM standings").fetchone()[0] == 0
+
+
+def test_sync_breaks_sort_order_ties_on_round_id(tmp_path):
+    """Dos rondas del mismo torneo con el mismo sort_order: el desempate debe
+    ser total (id de ronda mas alto), no arbitrario."""
+    connection = connect(tmp_path / "tie.duckdb")
+    migrate(connection)
+    upsert(
+        connection,
+        "tournaments",
+        [{"id": 400, "format_name": "Racial Edición", "status_name": "Terminado"}],
+        keys=["id"],
+    )
+    upsert(
+        connection,
+        "rounds",
+        [
+            {"id": 905, "tournament_id": 400, "name": "R1", "sort_order": 4},
+            {"id": 910, "tournament_id": 400, "name": "R2", "sort_order": 4},
+        ],
+        keys=["id"],
+    )
+
+    # Solo hay entrada para 910: si el desempate eligiera 905, el fake
+    # cliente explotaria con KeyError en vez de devolver silenciosamente
+    # el resultado equivocado.
+    client = FakeClient({910: {"Standing": [standing_row(7, 1)]}})
+    sync_standings(client, connection)
+
+    assert client.calls == [{"tournamentId": 400, "roundId": 910}]
+    connection.close()
+
+
+def test_sync_twice_with_tied_rounds_fed_in_different_order_leaves_no_orphan(tmp_path):
+    """Pin de la consecuencia real del hallazgo: si el desempate no fuera
+    total, dos corridas que ven las rondas empatadas en distinto orden
+    fisico podrian elegir round_id distintos, y como la PK de standings
+    incluye round_id, la fila de la ronda descartada quedaria huerfana en
+    vez de ser reemplazada. No basta con verificar que ronda se eligio una
+    vez: hay que correr sync dos veces con orden distinto y verificar que
+    standings no acumula filas huerfanas."""
+    connection = connect(tmp_path / "tie_twice.duckdb")
+    migrate(connection)
+    # Torneo "Iniciado" (no terminal): standings_synced nunca se marca TRUE,
+    # asi que una segunda corrida vuelve a consultar el standing.
+    upsert(
+        connection,
+        "tournaments",
+        [{"id": 401, "format_name": "Racial Edición", "status_name": "Iniciado"}],
+        keys=["id"],
+    )
+
+    # Primera corrida: las rondas llegan en un orden.
+    upsert(
+        connection,
+        "rounds",
+        [
+            {"id": 905, "tournament_id": 401, "name": "R1", "sort_order": 4},
+            {"id": 910, "tournament_id": 401, "name": "R2", "sort_order": 4},
+        ],
+        keys=["id"],
+    )
+    client_1 = FakeClient({910: {"Standing": [standing_row(7, 1)]}})
+    sync_standings(client_1, connection)
+    assert client_1.calls == [{"tournamentId": 401, "roundId": 910}]
+    assert (
+        connection.execute(
+            "SELECT count(*) FROM standings WHERE tournament_id = 401"
+        ).fetchone()[0]
+        == 1
+    )
+
+    # Segunda corrida: se borran y reinsertan las mismas rondas en orden
+    # fisico inverso, simulando que el orden de llegada de filas cambio.
+    connection.execute("DELETE FROM rounds WHERE tournament_id = 401")
+    upsert(
+        connection,
+        "rounds",
+        [
+            {"id": 910, "tournament_id": 401, "name": "R2", "sort_order": 4},
+            {"id": 905, "tournament_id": 401, "name": "R1", "sort_order": 4},
+        ],
+        keys=["id"],
+    )
+    client_2 = FakeClient({910: {"Standing": [standing_row(7, 1)]}})
+    sync_standings(client_2, connection)
+    assert client_2.calls == [{"tournamentId": 401, "roundId": 910}]
+
+    rows = connection.execute(
+        "SELECT round_id, count(*) FROM standings WHERE tournament_id = 401 GROUP BY round_id"
+    ).fetchall()
+    assert rows == [(910, 1)]
+    connection.close()
