@@ -61,8 +61,27 @@ class MylClient:
                     break
                 self._sleep(2**attempt)
                 continue
-            return self._unwrap(response.json())
+            return self._parse(response)
         raise GraphQLError(f"la API respondio {last_status} tras {self._max_retries + 1} intentos")
+
+    @classmethod
+    def _parse(cls, response: httpx.Response) -> dict[str, Any]:
+        if response.status_code == 401:
+            raise AuthExpired(cls._status_message(response))
+        if response.status_code == 403:
+            raise AccessDenied(cls._status_message(response))
+        if not 200 <= response.status_code < 300:
+            raise GraphQLError(cls._status_message(response))
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise GraphQLError(cls._status_message(response)) from exc
+        return cls._unwrap(body)
+
+    @staticmethod
+    def _status_message(response: httpx.Response) -> str:
+        snippet = response.text[:200]
+        return f"HTTP {response.status_code}: {snippet}"
 
     @staticmethod
     def _unwrap(body: dict[str, Any]) -> dict[str, Any]:
@@ -75,7 +94,7 @@ class MylClient:
         for error in errors:
             extensions = error.get("extensions") or {}
             message = error.get("message", "")
-            if extensions.get("code") == "UNAUTHENTICATED" or "token" in message.lower():
+            if extensions.get("code") == "UNAUTHENTICATED":
                 raise AuthExpired(message)
         if errors:
             raise GraphQLError(str(errors))
