@@ -1,10 +1,31 @@
+import pytest
 from typer.testing import CliRunner
 
+import myl_meta.cli.main as cli_main
 from myl_meta.cli.main import app
 from myl_meta.storage.db import connect, migrate
 from myl_meta.storage.repositories import upsert
 
 runner = CliRunner()
+
+
+def _score_rows(bo3_count: int, non_bo3_count: int) -> list[dict]:
+    """bo3_count filas 2-0 (al mejor de 3), non_bo3_count filas 1-0 (no lo son)."""
+    rows = [
+        {"id": i, "tournament_id": 1, "round_id": 1, "winner_victories": 2, "loser_victories": 0}
+        for i in range(bo3_count)
+    ]
+    rows += [
+        {
+            "id": bo3_count + i,
+            "tournament_id": 1,
+            "round_id": 1,
+            "winner_victories": 1,
+            "loser_victories": 0,
+        }
+        for i in range(non_bo3_count)
+    ]
+    return rows
 
 
 def test_init_creates_the_schema(tmp_path):
@@ -37,6 +58,8 @@ def test_check_bo3_reports_the_score_distribution(tmp_path):
     assert "2-0" in result.stdout
     assert "2-1" in result.stdout
     assert "66.7%" in result.stdout
+    # Compliant case (100% bo3): the "not best-of-3" warning must stay quiet.
+    assert "AVISO" not in result.stdout
 
 
 def test_check_bo3_warns_when_scores_are_not_best_of_three(tmp_path):
@@ -54,7 +77,63 @@ def test_check_bo3_warns_when_scores_are_not_best_of_three(tmp_path):
     assert "no son al mejor de 3" in result.stdout
 
 
-def test_sync_rejects_a_rate_that_would_disable_rate_limiting(tmp_path):
+def test_check_bo3_does_not_warn_exactly_at_the_ninety_percent_threshold(tmp_path):
     db_path = tmp_path / "meta.duckdb"
-    result = runner.invoke(app, ["sync", "tournaments", "--db", str(db_path), "--rate", "0"])
+    con = connect(db_path)
+    migrate(con)
+    upsert(con, "matches", _score_rows(bo3_count=90, non_bo3_count=10), keys=["id"])
+    con.close()
+    result = runner.invoke(app, ["check", "bo3", "--db", str(db_path)])
+    assert result.exit_code == 0
+    assert "AVISO" not in result.stdout
+
+
+def test_check_bo3_warns_just_below_the_ninety_percent_threshold(tmp_path):
+    db_path = tmp_path / "meta.duckdb"
+    con = connect(db_path)
+    migrate(con)
+    upsert(con, "matches", _score_rows(bo3_count=89, non_bo3_count=11), keys=["id"])
+    con.close()
+    result = runner.invoke(app, ["check", "bo3", "--db", str(db_path)])
+    assert "AVISO" in result.stdout
+    assert "no son al mejor de 3" in result.stdout
+
+
+def test_check_bo3_on_an_empty_database_does_not_divide_by_zero(tmp_path):
+    db_path = tmp_path / "meta.duckdb"
+    con = connect(db_path)
+    migrate(con)
+    con.close()
+    result = runner.invoke(app, ["check", "bo3", "--db", str(db_path)])
+    assert result.exit_code == 0
+    assert "sin matches con marcador registrado" in result.stdout
+
+
+SYNC_COMMANDS = [
+    ["sync", "tournaments"],
+    ["sync", "rounds"],
+    ["sync", "standings"],
+    ["sync", "all"],
+]
+
+# 0 y negativos colapsan RateLimiter a "sin intervalo"; inf/-inf y un finito
+# enorme (1e300) hacen lo mismo al dividir 1.0 / rate_per_sec; nan no falla
+# ninguna comparacion de rango de Click y se cuela si no hay un chequeo
+# explicito de finitud. Los seis deben quedar fuera de cualquier comando de
+# sync, no solo de "sync tournaments".
+BAD_RATES = ["0", "-1", "inf", "-inf", "nan", "1e300"]
+
+
+@pytest.mark.parametrize("bad_rate", BAD_RATES)
+@pytest.mark.parametrize("command", SYNC_COMMANDS, ids=lambda c: "_".join(c))
+def test_sync_rejects_rates_that_would_remove_the_rate_limit(tmp_path, monkeypatch, command, bad_rate):
+    db_path = tmp_path / "meta.duckdb"
+    called = []
+    monkeypatch.setattr(cli_main, "sync_tournaments", lambda *a, **k: called.append("tournaments"))
+    monkeypatch.setattr(cli_main, "sync_rounds", lambda *a, **k: called.append("rounds"))
+    monkeypatch.setattr(cli_main, "sync_standings", lambda *a, **k: called.append("standings"))
+
+    result = runner.invoke(app, [*command, "--db", str(db_path), "--rate", bad_rate])
+
     assert result.exit_code != 0
+    assert called == []

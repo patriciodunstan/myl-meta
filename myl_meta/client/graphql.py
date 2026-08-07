@@ -33,6 +33,7 @@ class MylClient:
         max_retries: int = 5,
         http: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        unlimited: bool = False,
     ) -> None:
         self._endpoint = endpoint
         self._origin = origin
@@ -40,7 +41,7 @@ class MylClient:
         self._max_retries = max_retries
         self._sleep = sleep
         self._http = http or httpx.Client(timeout=30.0)
-        self._limiter = RateLimiter(rate_per_sec, sleep=sleep)
+        self._limiter = RateLimiter(rate_per_sec, sleep=sleep, unlimited=unlimited)
 
     def execute(self, query: str, variables: dict[str, Any] | None = None) -> dict[str, Any]:
         payload = {"query": query, "variables": variables or {}}

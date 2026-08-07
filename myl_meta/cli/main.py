@@ -1,4 +1,5 @@
 """CLI de myl-meta."""
+import math
 import os
 from pathlib import Path
 
@@ -18,10 +19,31 @@ app.add_typer(check_app, name="check")
 
 DEFAULT_DB = "data/myl_meta.duckdb"
 
+
+def _validate_finite_rate(value: float) -> float:
+    """min=/max= en RateOption no bastan: Click compara con < y >, y toda
+    comparacion con NaN es False, asi que un FloatRange con solo min/max deja
+    pasar `nan` sin fallar. RateLimiter ya rechaza esto como ultima linea de
+    defensa, pero la CLI debe fallar temprano con un mensaje claro en vez de
+    una excepcion cruda."""
+    if not math.isfinite(value):
+        raise typer.BadParameter("la tasa debe ser un numero finito (no infinito ni NaN)")
+    return value
+
+
 # min=0.01 evita que --rate 0 (o negativo) desactive el rate limiting: en
 # RateLimiter, rate_per_sec <= 0 se traduce en intervalo 0, es decir sin
-# limite. No debe existir forma de pedirle eso a la API en vivo.
-RateOption = typer.Option(1.0, min=0.01, help="Requests por segundo contra la API.")
+# limite. max=100 descarta valores enormes (--rate 1e300) que colapsan el
+# intervalo a ~0 en la practica. El callback cubre el hueco que min/max no
+# cubren: --rate inf y --rate nan. No debe existir forma de pedirle a la CLI
+# que desactive el rate limiting contra la API en vivo.
+RateOption = typer.Option(
+    1.0,
+    min=0.01,
+    max=100.0,
+    callback=_validate_finite_rate,
+    help="Requests por segundo contra la API (0.01-100).",
+)
 
 
 def _open(db: str):

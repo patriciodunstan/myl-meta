@@ -9,7 +9,7 @@ QUERY = "query Ping { ping }"
 
 
 def make_client(**kwargs) -> MylClient:
-    kwargs.setdefault("rate_per_sec", 0)
+    kwargs.setdefault("unlimited", True)
     kwargs.setdefault("sleep", lambda _seconds: None)
     return MylClient(**kwargs)
 

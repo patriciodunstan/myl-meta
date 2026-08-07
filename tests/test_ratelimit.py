@@ -1,3 +1,7 @@
+import math
+
+import pytest
+
 from myl_meta.client.ratelimit import RateLimiter
 
 
@@ -32,5 +36,29 @@ def test_no_sleep_when_enough_time_already_passed():
     limiter = RateLimiter(1.0, clock=clock, sleep=slept.append)
     limiter.wait()
     clock.now = 5.0
+    limiter.wait()
+    assert slept == []
+
+
+@pytest.mark.parametrize("bad_rate", [0, -1, math.inf, -math.inf, math.nan])
+def test_rejects_a_rate_that_cannot_produce_a_positive_finite_interval(bad_rate):
+    """0, negatives, inf and nan would all collapse the interval to ~0 and
+    silently disable limiting against the live API (see graphql client) --
+    each must raise instead."""
+    with pytest.raises(ValueError):
+        RateLimiter(bad_rate)
+
+
+def test_rejects_missing_rate_when_not_unlimited():
+    with pytest.raises(ValueError):
+        RateLimiter()
+
+
+def test_unlimited_is_the_explicit_opt_out_for_disabling_the_limit():
+    clock = FakeClock()
+    slept = []
+    limiter = RateLimiter(unlimited=True, clock=clock, sleep=slept.append)
+    limiter.wait()
+    clock.now = 0.0
     limiter.wait()
     assert slept == []
