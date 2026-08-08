@@ -17,6 +17,9 @@ dev = ["pytest>=8.0", "respx>=0.21", "ruff>=0.5"]
 [project.scripts]
 myl-meta = "myl_meta.cli.main:app"
 
+[tool.setuptools.package-data]
+myl_meta = ["data/*.json", "storage/*.sql"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
