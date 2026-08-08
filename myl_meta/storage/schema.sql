@@ -125,3 +125,34 @@ CREATE TABLE IF NOT EXISTS quarantine (
     detected_at  TIMESTAMP NOT NULL,
     PRIMARY KEY (entity, entity_id)
 );
+
+CREATE TABLE IF NOT EXISTS banlist_periods (
+    id              INTEGER PRIMARY KEY,
+    label           VARCHAR NOT NULL,
+    post_date       DATE    NOT NULL,
+    effective_from  DATE    NOT NULL,
+    effective_to    DATE,
+    source_url      VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS banlist_changes (
+    period_id      INTEGER NOT NULL,
+    card_name      VARCHAR NOT NULL,
+    copies_before  INTEGER,
+    copies_after   INTEGER NOT NULL,
+    change_type    VARCHAR NOT NULL,
+    raw_text       VARCHAR NOT NULL,
+    PRIMARY KEY (period_id, card_name)
+);
+
+COMMENT ON COLUMN banlist_periods.effective_from IS 'Fecha de vigencia declarada en el post, que NO es la fecha del post - el post del 05-08-2026 declara vigencia desde el 06-08-2026. Segmentar por fecha de post correria los limites un dia.';
+COMMENT ON COLUMN banlist_periods.effective_to IS 'Derivada al cargar - el dia anterior al effective_from del periodo siguiente. NULL en el periodo vigente. No se escribe a mano.';
+COMMENT ON COLUMN banlist_changes.copies_before IS 'Copias permitidas antes del cambio, tal como el post lo declara entre parentesis. NULL si el post no lo declara.';
+COMMENT ON COLUMN banlist_changes.raw_text IS 'Linea literal del post. Es la evidencia - cualquier duda sobre una fila se resuelve leyendola, sin volver al blog.';
+
+CREATE OR REPLACE VIEW tournament_periods AS
+SELECT t.id AS tournament_id, p.id AS period_id, p.label AS period_label
+FROM tournaments t
+LEFT JOIN banlist_periods p
+       ON CAST(t.start_date AS DATE) >= p.effective_from
+      AND (p.effective_to IS NULL OR CAST(t.start_date AS DATE) <= p.effective_to);
