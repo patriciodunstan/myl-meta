@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 
 from myl_meta.client.graphql import MylClient
+from myl_meta.ingest.races import DEFAULT_MAX_BATCHES, sync_races
 from myl_meta.ingest.rounds import DEFAULT_BATCH_SIZE, PBR_FORMAT, sync_rounds
 from myl_meta.ingest.standings import sync_standings
 from myl_meta.ingest.tournaments import sync_tournaments
@@ -68,6 +69,17 @@ BatchSizeOption = typer.Option(
     help="Torneos por lote al sincronizar rondas (por defecto: 100).",
 )
 
+# El backfill de razas se detiene apenas resuelve todos los ids que matches
+# necesita: en la practica 1-2 lotes bastan (un lote de 100 torneos trae
+# ~9600 matches). max_batches acota cuanto puede insistir si algun id quedara
+# sin aparecer, para no terminar recorriendo todo el historico. min=1 por la
+# misma razon que BatchSizeOption: 0 o negativos no tienen un significado util.
+MaxBatchesOption = typer.Option(
+    DEFAULT_MAX_BATCHES,
+    min=1,
+    help="Limite de lotes a intentar al resolver nombres de raza (por defecto: 5).",
+)
+
 
 def _open(db: str):
     con = connect(Path(db))
@@ -124,6 +136,25 @@ def sync_standings_command(
     result = sync_standings(_client(rate), con, format_name=format_name)
     con.close()
     typer.echo(f"standings: {result.upserted} guardados")
+
+
+@sync_app.command("races")
+def sync_races_command(
+    db: str = DEFAULT_DB,
+    rate: float = RateOption,
+    batch_size: int = BatchSizeOption,
+    max_batches: int = MaxBatchesOption,
+) -> None:
+    """Backfill de nombres de raza sobre matches ya ingeridos. No re-sincroniza
+    rounds ni matches: solo resuelve los ids de raza que matches ya tiene."""
+    con = _open(db)
+    result = sync_races(_client(rate), con, batch_size=batch_size, max_batches=max_batches)
+    con.close()
+    typer.echo(f"razas: {len(result.resolved)} resueltas en {result.batches_used} lote(s)")
+    for race_id in sorted(result.resolved):
+        typer.echo(f"  {race_id} -> {result.resolved[race_id]}")
+    if result.unresolved:
+        typer.echo(f"AVISO: ids de raza sin resolver: {list(result.unresolved)}")
 
 
 @sync_app.command("all")

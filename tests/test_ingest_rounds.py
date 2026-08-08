@@ -113,6 +113,24 @@ def test_sync_stores_rounds_and_matches(con):
     assert con.execute("SELECT count(*) FROM players").fetchone()[0] == 2
 
 
+def test_sync_persists_race_names_seen_in_player_and_opponent_blocks(con):
+    with_races = match(900)
+    with_races["Player"]["Race"] = {"id": 3, "name": "Sombra"}
+    with_races["Opponent"]["Race"] = {"id": 5, "name": "Mestizo"}
+    client = FakeClient(rounds_by_tournament={100: [round_(500, 100, [with_races])], 101: []})
+    sync_rounds(client, con)
+    rows = con.execute("SELECT id, name FROM races ORDER BY id").fetchall()
+    assert rows == [(3, "Sombra"), (5, "Mestizo")]
+
+
+def test_sync_tolerates_matches_with_no_race_block_at_all(con):
+    """El fixture generico match() no trae Race: cubre el caso normal de una
+    respuesta sin ese bloque, sin que sync_rounds explote ni inserte basura."""
+    client = FakeClient(rounds_by_tournament={100: [round_(500, 100, [match(900)])], 101: []})
+    sync_rounds(client, con)
+    assert con.execute("SELECT count(*) FROM races").fetchone()[0] == 0
+
+
 def test_batch_spanning_multiple_tournaments_ingests_rounds_matches_and_players_for_each(con):
     client = FakeClient(
         rounds_by_tournament={

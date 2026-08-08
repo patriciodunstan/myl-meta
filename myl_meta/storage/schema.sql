@@ -32,6 +32,11 @@ CREATE TABLE IF NOT EXISTS players (
     avatar_url  VARCHAR
 );
 
+CREATE TABLE IF NOT EXISTS races (
+    id    INTEGER PRIMARY KEY,
+    name  VARCHAR NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rounds (
     id             INTEGER PRIMARY KEY,
     tournament_id  INTEGER NOT NULL,

@@ -17,7 +17,15 @@ def con(tmp_path):
 def test_migrate_is_idempotent(con, tmp_path):
     migrate(con)
     tables = {row[0] for row in con.execute("SHOW TABLES").fetchall()}
-    assert {"tournaments", "matches", "standings", "games", "raw_responses", "quarantine"} <= tables
+    assert {
+        "tournaments",
+        "matches",
+        "standings",
+        "games",
+        "raw_responses",
+        "quarantine",
+        "races",
+    } <= tables
 
 
 def test_raw_roundtrip(con):

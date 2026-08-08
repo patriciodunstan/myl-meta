@@ -2,6 +2,7 @@ import json
 
 from myl_meta.ingest.schemas import (
     parse_player,
+    parse_race,
     parse_round,
     parse_round_detail,
     parse_standing,
@@ -55,8 +56,13 @@ ROUND_DETAIL = {
             "loserVictories": 1,
             "dropPlayer": False,
             "dropOpponent": False,
-            "Player": {"id": 7, "raceId": 3, "Person": PERSON},
-            "Opponent": {"id": 8, "raceId": 5, "Person": {**PERSON, "id": 8, "fullName": "Jugador Dos"}},
+            "Player": {"id": 7, "raceId": 3, "Race": {"id": 3, "name": "Sombra"}, "Person": PERSON},
+            "Opponent": {
+                "id": 8,
+                "raceId": 5,
+                "Race": {"id": 5, "name": "Mestizo"},
+                "Person": {**PERSON, "id": 8, "fullName": "Jugador Dos"},
+            },
         },
         {
             "id": 901,
@@ -109,7 +115,7 @@ def test_parse_tournament_tolerates_missing_nested_blocks():
 
 
 def test_parse_round_detail_extracts_matches_players_and_rejects():
-    matches, players, rejected = parse_round_detail(ROUND_DETAIL, tournament_id=100)
+    matches, players, rejected, races = parse_round_detail(ROUND_DETAIL, tournament_id=100)
     assert [match.id for match in matches] == [900]
     assert matches[0].player_race_id == 3
     assert matches[0].opponent_race_id == 5
@@ -118,6 +124,7 @@ def test_parse_round_detail_extracts_matches_players_and_rejects():
     assert {player.id for player in players} == {7, 8, 9, 10}
     assert len(rejected) == 1
     assert rejected[0][1] == "sin ganador ni empate"
+    assert {(race.id, race.name) for race in races} == {(3, "Sombra"), (5, "Mestizo")}
 
 
 def test_rejected_payload_never_carries_pii():
@@ -125,7 +132,7 @@ def test_rejected_payload_never_carries_pii():
         **ROUND_DETAIL,
         "TournamentMatches": [{**ROUND_DETAIL["TournamentMatches"][1], "id": 904}],
     }
-    _matches, _players, rejected = parse_round_detail(tainted, tournament_id=100)
+    _matches, _players, rejected, _races = parse_round_detail(tainted, tournament_id=100)
     assert len(rejected) == 1
     payload, reason = rejected[0]
     assert reason == "sin ganador ni empate"
@@ -152,7 +159,7 @@ def test_a_bye_is_kept_not_rejected():
             }
         ],
     }
-    matches, _players, rejected = parse_round_detail(bye, tournament_id=100)
+    matches, _players, rejected, _races = parse_round_detail(bye, tournament_id=100)
     assert [match.id for match in matches] == [902]
     assert rejected == []
 
@@ -162,7 +169,7 @@ def test_a_draw_is_kept_without_winner():
         **ROUND_DETAIL,
         "TournamentMatches": [{**ROUND_DETAIL["TournamentMatches"][1], "id": 903, "draw": 1}],
     }
-    matches, _players, rejected = parse_round_detail(drawn, tournament_id=100)
+    matches, _players, rejected, _races = parse_round_detail(drawn, tournament_id=100)
     assert [match.id for match in matches] == [903]
     assert rejected == []
 
@@ -271,12 +278,22 @@ def test_parse_round_detail_maps_every_match_field_without_transposition():
                 # intercambiar cualquiera de esos dos pares rompa un assert.
                 "dropPlayer": False,
                 "dropOpponent": True,
-                "Player": {"id": 32, "raceId": 38, "Person": {"id": 32, "fullName": "P32"}},
-                "Opponent": {"id": 33, "raceId": 39, "Person": {"id": 33, "fullName": "P33"}},
+                "Player": {
+                    "id": 32,
+                    "raceId": 38,
+                    "Race": {"id": 38, "name": "RazaPlayer"},
+                    "Person": {"id": 32, "fullName": "P32"},
+                },
+                "Opponent": {
+                    "id": 33,
+                    "raceId": 39,
+                    "Race": {"id": 39, "name": "RazaOpponent"},
+                    "Person": {"id": 33, "fullName": "P33"},
+                },
             }
         ],
     }
-    matches, _players, rejected = parse_round_detail(raw, tournament_id=111)
+    matches, _players, rejected, races = parse_round_detail(raw, tournament_id=111)
     assert rejected == []
     assert len(matches) == 1
     match_ = matches[0]
@@ -296,6 +313,7 @@ def test_parse_round_detail_maps_every_match_field_without_transposition():
     assert match_.opponent_race_id == 39
     assert match_.drop_player is False
     assert match_.drop_opponent is True
+    assert {(race.id, race.name) for race in races} == {(38, "RazaPlayer"), (39, "RazaOpponent")}
 
 
 def test_parse_standing_maps_every_field_without_transposition():
@@ -329,3 +347,70 @@ def test_parse_standing_maps_every_field_without_transposition():
     assert standing.pgw == 0.66
     assert standing.ogw == 0.67
     assert standing.race_id == 68
+
+
+# --- Race { id name }: resolucion de nombres de raza ---------------------
+
+
+def test_parse_race_reads_id_and_name():
+    race = parse_race({"id": 6, "name": "Eterno"})
+    assert race.id == 6
+    assert race.name == "Eterno"
+
+
+def test_parse_race_tolerates_missing_block():
+    assert parse_race(None) is None
+
+
+def test_parse_race_tolerates_a_block_without_a_name():
+    assert parse_race({"id": 6, "name": None}) is None
+
+
+def test_parse_round_detail_dedupes_races_seen_more_than_once():
+    """El mismo raceId aparece en decenas de matches por ronda; el parser no
+    debe devolver una entrada de Race por match, sino una por id distinto."""
+    raw = {
+        "id": 500,
+        "TournamentMatches": [
+            {
+                "id": 900,
+                "roundId": 500,
+                "winnerId": 7,
+                "playerId": 7,
+                "opponentId": 8,
+                "Player": {"id": 7, "raceId": 3, "Race": {"id": 3, "name": "Sombra"}},
+                "Opponent": {"id": 8, "raceId": 3, "Race": {"id": 3, "name": "Sombra"}},
+            },
+            {
+                "id": 901,
+                "roundId": 500,
+                "winnerId": 9,
+                "playerId": 9,
+                "opponentId": 10,
+                "Player": {"id": 9, "raceId": 3, "Race": {"id": 3, "name": "Sombra"}},
+                "Opponent": {"id": 10, "raceId": 5, "Race": {"id": 5, "name": "Mestizo"}},
+            },
+        ],
+    }
+    _matches, _players, _rejected, races = parse_round_detail(raw, tournament_id=100)
+    assert {(race.id, race.name) for race in races} == {(3, "Sombra"), (5, "Mestizo")}
+
+
+def test_parse_round_detail_ignores_a_match_with_no_race_block_at_all():
+    raw = {
+        "id": 500,
+        "TournamentMatches": [
+            {
+                "id": 902,
+                "roundId": 500,
+                "winnerId": 7,
+                "playerId": 7,
+                "opponentId": 8,
+                "Player": {"id": 7, "raceId": 3},
+                "Opponent": {"id": 8, "raceId": 5},
+            }
+        ],
+    }
+    matches, _players, _rejected, races = parse_round_detail(raw, tournament_id=100)
+    assert matches[0].player_race_id == 3
+    assert races == []

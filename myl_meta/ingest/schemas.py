@@ -57,6 +57,11 @@ class Match(BaseModel):
     drop_opponent: bool = False
 
 
+class Race(BaseModel):
+    id: int
+    name: str
+
+
 class Standing(BaseModel):
     tournament_id: int
     round_id: int
@@ -83,6 +88,14 @@ def parse_player(raw_person: dict[str, Any] | None) -> Player | None:
         full_name=raw_person.get("fullName"),
         avatar_url=raw_person.get("urlAvatar"),
     )
+
+
+def parse_race(raw_race: dict[str, Any] | None) -> Race | None:
+    """Solo se acepta si trae id y name; un id sin name no sirve para
+    resolver nada y no vale la pena persistirlo."""
+    if not raw_race or raw_race.get("id") is None or not raw_race.get("name"):
+        return None
+    return Race(id=raw_race["id"], name=raw_race["name"])
 
 
 def parse_tournament(raw: dict[str, Any]) -> Tournament:
@@ -174,15 +187,20 @@ def _scrub_match_for_quarantine(raw_match: dict[str, Any]) -> dict[str, Any]:
 def parse_round_detail(
     raw: dict[str, Any],
     tournament_id: int,
-) -> tuple[list[Match], list[Player], list[tuple[dict[str, Any], str]]]:
+) -> tuple[list[Match], list[Player], list[tuple[dict[str, Any], str]], list[Race]]:
     matches: list[Match] = []
     players: dict[int, Player] = {}
+    races: dict[int, Race] = {}
     rejected: list[tuple[dict[str, Any], str]] = []
     for raw_match in raw.get("TournamentMatches") or []:
         for side in ("Player", "Opponent"):
-            player = parse_player((raw_match.get(side) or {}).get("Person"))
+            raw_side = raw_match.get(side) or {}
+            player = parse_player(raw_side.get("Person"))
             if player:
                 players[player.id] = player
+            race = parse_race(raw_side.get("Race"))
+            if race:
+                races[race.id] = race
         reason = _is_playable(raw_match)
         if reason:
             rejected.append((_scrub_match_for_quarantine(raw_match), reason))
@@ -207,7 +225,7 @@ def parse_round_detail(
                 drop_opponent=bool(raw_match.get("dropOpponent")),
             )
         )
-    return matches, list(players.values()), rejected
+    return matches, list(players.values()), rejected, list(races.values())
 
 
 def parse_standing(

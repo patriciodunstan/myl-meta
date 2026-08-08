@@ -61,8 +61,9 @@ def _sync_batch(client, con, batch_ids: list[int], finished: set[str]) -> SyncRe
             # un lote varia entre corridas y rompería la idempotencia de la
             # capa raw si se usara como parte de la clave).
             save_raw(con, "round", str(raw_round["id"]), raw_round)
-            matches, players, rejected = parse_round_detail(raw_round, tournament_id)
+            matches, players, rejected, races = parse_round_detail(raw_round, tournament_id)
             upsert(con, "players", [player.model_dump() for player in players], keys=["id"])
+            upsert(con, "races", [race.model_dump() for race in races], keys=["id"])
             upsert(con, "matches", [m.model_dump() for m in matches], keys=["id"])
             for scrubbed_match, reason in rejected:
                 quarantine(con, "match", str(scrubbed_match.get("id")), reason, scrubbed_match)
