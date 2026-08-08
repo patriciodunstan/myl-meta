@@ -414,3 +414,124 @@ def test_parse_round_detail_ignores_a_match_with_no_race_block_at_all():
     matches, _players, _rejected, races = parse_round_detail(raw, tournament_id=100)
     assert matches[0].player_race_id == 3
     assert races == []
+
+
+# --- player_person_id / opponent_person_id: TournamentPlayer.id vs Person.id --
+#
+# player_id/opponent_id son el id de inscripcion (TournamentPlayer), distinto
+# por torneo para la misma persona; players.id es el Person.id estable. Sin
+# player_person_id/opponent_person_id, matches no se puede unir contra
+# players -- exactamente el defecto que este bloque fija.
+
+
+def test_parse_round_detail_maps_person_ids_distinct_from_tournament_player_ids():
+    raw = {
+        "id": 184367,
+        "TournamentMatches": [
+            {
+                "id": 1222716,
+                "roundId": 184367,
+                "table": 1,
+                "reported": 1,
+                "draw": 0,
+                "playerId": 574128,  # TournamentPlayer.id, no Person.id
+                "opponentId": 574040,
+                "winnerId": 574128,
+                "loserId": 574040,
+                "Player": {"id": 574128, "raceId": 29, "Person": {"id": 19420, "code": "CL19420"}},
+                "Opponent": {"id": 574040, "raceId": 3, "Person": {"id": 5865, "code": "CL5865"}},
+            }
+        ],
+    }
+    matches, _players, rejected, _races = parse_round_detail(raw, tournament_id=52584)
+    assert rejected == []
+    match_ = matches[0]
+    assert match_.player_id == 574128
+    assert match_.opponent_id == 574040
+    assert match_.player_person_id == 19420
+    assert match_.opponent_person_id == 5865
+
+
+def test_parse_round_detail_tolerates_a_side_with_no_person_block():
+    raw = {
+        "id": 500,
+        "TournamentMatches": [
+            {
+                "id": 900,
+                "roundId": 500,
+                "winnerId": 7,
+                "playerId": 7,
+                "opponentId": 8,
+                "reported": 1,
+                "draw": 0,
+                "Player": {"id": 7, "raceId": 3},
+                "Opponent": {"id": 8, "raceId": 5},
+            }
+        ],
+    }
+    matches, _players, _rejected, _races = parse_round_detail(raw, tournament_id=100)
+    assert matches[0].player_person_id is None
+    assert matches[0].opponent_person_id is None
+
+
+# --- is_bye: replica la regla medida contra la base real -------------------
+#
+# Medido en produccion: opponent_race_id IS NULL AND reported = true AND
+# draw = false describe exactamente los 3.851 byes (el lado Player gana
+# 3.851 de 3.851). Cualquier consumidor que despivote matches en filas por
+# lado sin excluir is_bye inventa un rival fantasma con 0% de victorias.
+
+
+def _bye_match(match_id=902, reported=True, draw=False, opponent=None):
+    return {
+        "id": match_id,
+        "roundId": 500,
+        "table": 1,
+        "reported": reported,
+        "draw": draw,
+        "playerId": 7,
+        "opponentId": None,
+        "winnerId": 7 if not draw else None,
+        "loserId": None,
+        "Player": {"id": 7, "raceId": 3, "Person": {"id": 70, "code": "A"}},
+        "Opponent": opponent,
+    }
+
+
+def test_a_reported_match_with_no_opponent_is_flagged_as_bye():
+    raw = {"id": 500, "TournamentMatches": [_bye_match()]}
+    matches, _players, rejected, _races = parse_round_detail(raw, tournament_id=100)
+    assert rejected == []
+    assert matches[0].is_bye is True
+
+
+def test_a_normal_two_sided_match_is_not_flagged_as_bye():
+    raw = {
+        "id": 500,
+        "TournamentMatches": [
+            {
+                "id": 900,
+                "roundId": 500,
+                "reported": 1,
+                "draw": 0,
+                "playerId": 7,
+                "opponentId": 8,
+                "winnerId": 7,
+                "loserId": 8,
+                "Player": {"id": 7, "raceId": 3, "Person": {"id": 70}},
+                "Opponent": {"id": 8, "raceId": 5, "Person": {"id": 80}},
+            }
+        ],
+    }
+    matches, _players, _rejected, _races = parse_round_detail(raw, tournament_id=100)
+    assert matches[0].is_bye is False
+
+
+def test_an_unreported_match_with_no_opponent_is_not_flagged_as_bye():
+    """La regla medida exige reported = true; sin eso no cuenta como bye
+    (aunque tampoco se rechaza: sigue siendo un bye funcionalmente, solo que
+    is_bye no lo marca hasta que se reporte)."""
+    raw = {"id": 500, "TournamentMatches": [_bye_match(reported=False)]}
+    matches, _players, rejected, _races = parse_round_detail(raw, tournament_id=100)
+    assert rejected == []
+    assert matches[0].is_bye is False

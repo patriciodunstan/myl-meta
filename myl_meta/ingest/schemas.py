@@ -47,6 +47,8 @@ class Match(BaseModel):
     draw: bool = False
     player_id: int | None = None
     opponent_id: int | None = None
+    player_person_id: int | None = None
+    opponent_person_id: int | None = None
     winner_id: int | None = None
     loser_id: int | None = None
     winner_victories: int | None = None
@@ -55,6 +57,7 @@ class Match(BaseModel):
     opponent_race_id: int | None = None
     drop_player: bool = False
     drop_opponent: bool = False
+    is_bye: bool = False
 
 
 class Race(BaseModel):
@@ -205,24 +208,34 @@ def parse_round_detail(
         if reason:
             rejected.append((_scrub_match_for_quarantine(raw_match), reason))
             continue
+        reported = bool(raw_match.get("reported"))
+        draw = bool(raw_match.get("draw"))
+        opponent_race_id = (raw_match.get("Opponent") or {}).get("raceId")
+        # Regla medida contra la base real: opponent_race_id IS NULL AND
+        # reported = true AND draw = false describe exactamente los byes
+        # (el lado Player gana automaticamente, sin un Opponent real).
+        is_bye = opponent_race_id is None and reported and not draw
         matches.append(
             Match(
                 id=raw_match["id"],
                 tournament_id=tournament_id,
                 round_id=raw_match.get("roundId") or raw["id"],
                 table_no=raw_match.get("table"),
-                reported=bool(raw_match.get("reported")),
-                draw=bool(raw_match.get("draw")),
+                reported=reported,
+                draw=draw,
                 player_id=raw_match.get("playerId"),
                 opponent_id=raw_match.get("opponentId"),
+                player_person_id=_nested(raw_match.get("Player") or {}, "Person", "id"),
+                opponent_person_id=_nested(raw_match.get("Opponent") or {}, "Person", "id"),
                 winner_id=raw_match.get("winnerId"),
                 loser_id=raw_match.get("loserId"),
                 winner_victories=raw_match.get("winnerVictories"),
                 loser_victories=raw_match.get("loserVictories"),
                 player_race_id=(raw_match.get("Player") or {}).get("raceId"),
-                opponent_race_id=(raw_match.get("Opponent") or {}).get("raceId"),
+                opponent_race_id=opponent_race_id,
                 drop_player=bool(raw_match.get("dropPlayer")),
                 drop_opponent=bool(raw_match.get("dropOpponent")),
+                is_bye=is_bye,
             )
         )
     return matches, list(players.values()), rejected, list(races.values())

@@ -47,23 +47,51 @@ CREATE TABLE IF NOT EXISTS rounds (
 );
 
 CREATE TABLE IF NOT EXISTS matches (
-    id                INTEGER PRIMARY KEY,
-    tournament_id     INTEGER NOT NULL,
-    round_id          INTEGER NOT NULL,
-    table_no          INTEGER,
-    reported          BOOLEAN,
-    draw              BOOLEAN,
-    player_id         INTEGER,
-    opponent_id       INTEGER,
-    winner_id         INTEGER,
-    loser_id          INTEGER,
-    winner_victories  INTEGER,
-    loser_victories   INTEGER,
-    player_race_id    INTEGER,
-    opponent_race_id  INTEGER,
-    drop_player       BOOLEAN,
-    drop_opponent     BOOLEAN
+    id                  INTEGER PRIMARY KEY,
+    tournament_id       INTEGER NOT NULL,
+    round_id            INTEGER NOT NULL,
+    table_no            INTEGER,
+    reported            BOOLEAN,
+    draw                BOOLEAN,
+    player_id           INTEGER,
+    opponent_id         INTEGER,
+    player_person_id    INTEGER,
+    opponent_person_id  INTEGER,
+    winner_id           INTEGER,
+    loser_id            INTEGER,
+    winner_victories    INTEGER,
+    loser_victories     INTEGER,
+    player_race_id      INTEGER,
+    opponent_race_id    INTEGER,
+    drop_player         BOOLEAN,
+    drop_opponent       BOOLEAN,
+    is_bye              BOOLEAN
 );
+
+-- player_id/opponent_id son el TournamentPlayer.id (id de inscripcion por
+-- torneo: la misma persona tiene uno distinto en cada torneo). players.id
+-- es el Person.id estable. player_person_id/opponent_person_id son los que
+-- hay que usar para JOIN contra players.id, sin ellos matches no se puede
+-- unir a players y no hay forma de agregar resultados por jugador real.
+--
+-- ALTER TABLE ... ADD COLUMN IF NOT EXISTS hace que una base creada antes
+-- de que estas columnas existieran las adquiera al re-correr migrate(), sin
+-- tocar las filas que ya tiene (CREATE TABLE IF NOT EXISTS no altera una
+-- tabla que ya existe). Es un no-op seguro en una base recien creada, donde
+-- CREATE TABLE de arriba ya las dejo.
+--
+-- NOTA para quien edite este archivo: migrate() (storage/db.py) separa
+-- statements partiendo el texto por el caracter separador de sentencias
+-- SQL de forma ingenua, asi que ningun comentario ni ningun string de
+-- COMMENT ON puede contener ese caracter en medio de una frase -- usar "," o
+-- " - " en su lugar.
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS player_person_id INTEGER;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS opponent_person_id INTEGER;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS is_bye BOOLEAN;
+
+COMMENT ON COLUMN matches.player_person_id IS 'Person.id estable (join a players.id), distinto de player_id, que es el TournamentPlayer.id por torneo.';
+COMMENT ON COLUMN matches.opponent_person_id IS 'Person.id estable (join a players.id), distinto de opponent_id, que es el TournamentPlayer.id por torneo.';
+COMMENT ON COLUMN matches.is_bye IS 'True cuando opponent_race_id IS NULL AND reported = true AND draw = false (bye: el lado Player gana automaticamente, sin un Opponent real). Excluir estas filas antes de calcular win rates o al despivotar matches en filas por lado.';
 
 CREATE TABLE IF NOT EXISTS standings (
     tournament_id  INTEGER NOT NULL,

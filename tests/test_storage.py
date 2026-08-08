@@ -86,6 +86,78 @@ def test_save_raw_normalizes_tz_aware_fetched_at_to_naive_utc(con):
     assert stored == datetime(2026, 8, 7, 13, 0, 0)  # noqa: DTZ001 -- naive UTC is the expected DB shape
 
 
+# --- migracion de columnas sobre una base ya existente ---------------------
+#
+# CREATE TABLE IF NOT EXISTS no altera una tabla que ya existe: una base
+# creada antes de que player_person_id/opponent_person_id/is_bye existieran
+# se queda sin ellas si migrate() solo re-corriera el CREATE TABLE. Estos
+# tests simulan esa base "vieja" a mano (el esquema de matches previo al
+# fix) y verifican que re-correr migrate() la pone al dia sin destruir nada.
+
+
+def _create_pre_fix_matches_table(con) -> None:
+    """Replica el esquema de matches tal como era antes de este fix: sin
+    player_person_id, opponent_person_id ni is_bye."""
+    con.execute(
+        """
+        CREATE TABLE matches (
+            id                INTEGER PRIMARY KEY,
+            tournament_id     INTEGER NOT NULL,
+            round_id          INTEGER NOT NULL,
+            table_no          INTEGER,
+            reported          BOOLEAN,
+            draw              BOOLEAN,
+            player_id         INTEGER,
+            opponent_id       INTEGER,
+            winner_id         INTEGER,
+            loser_id          INTEGER,
+            winner_victories  INTEGER,
+            loser_victories   INTEGER,
+            player_race_id    INTEGER,
+            opponent_race_id  INTEGER,
+            drop_player       BOOLEAN,
+            drop_opponent     BOOLEAN
+        )
+        """
+    )
+
+
+def test_migrate_adds_the_new_columns_to_a_pre_existing_matches_table(tmp_path):
+    connection = connect(tmp_path / "old.duckdb")
+    _create_pre_fix_matches_table(connection)
+    connection.execute(
+        "INSERT INTO matches (id, tournament_id, round_id, player_id, opponent_id)"
+        " VALUES (1, 10, 20, 7, 8)"
+    )
+
+    migrate(connection)
+
+    columns = {row[0] for row in connection.execute("DESCRIBE matches").fetchall()}
+    assert {"player_person_id", "opponent_person_id", "is_bye"} <= columns
+    # La fila preexistente sigue ahi, intacta, solo con las columnas nuevas en NULL.
+    row = connection.execute(
+        "SELECT player_id, opponent_id, player_person_id, opponent_person_id, is_bye"
+        " FROM matches WHERE id = 1"
+    ).fetchone()
+    assert row == (7, 8, None, None, None)
+    connection.close()
+
+
+def test_migrating_a_pre_existing_database_twice_is_a_noop(tmp_path):
+    connection = connect(tmp_path / "old.duckdb")
+    _create_pre_fix_matches_table(connection)
+    migrate(connection)
+    migrate(connection)  # no debe fallar ni duplicar columnas
+    columns = [row[0] for row in connection.execute("DESCRIBE matches").fetchall()]
+    assert columns.count("is_bye") == 1
+    connection.close()
+
+
+def test_migrate_on_a_fresh_database_already_has_the_new_columns(con):
+    columns = {row[0] for row in con.execute("DESCRIBE matches").fetchall()}
+    assert {"player_person_id", "opponent_person_id", "is_bye"} <= columns
+
+
 def test_upsert_composite_key_distinguishes_rows_and_updates_in_place(con):
     keys = ["tournament_id", "round_id", "player_id"]
     row_round_1 = {"tournament_id": 1, "round_id": 1, "player_id": 10, "points": 3}

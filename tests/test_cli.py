@@ -4,6 +4,7 @@ from typer.testing import CliRunner
 import myl_meta.cli.main as cli_main
 from myl_meta.cli.main import app
 from myl_meta.ingest.races import DEFAULT_MAX_BATCHES, RaceSyncResult
+from myl_meta.ingest.reprocess import ReprocessResult
 from myl_meta.ingest.result import SyncResult
 from myl_meta.storage.db import connect, migrate
 from myl_meta.storage.repositories import upsert
@@ -333,3 +334,67 @@ def test_sync_races_flags_unresolved_ids_by_name_loudly(tmp_path, monkeypatch):
     assert "AVISO" in result.stdout
     assert "29" in result.stdout
     assert "99" in result.stdout
+
+
+# --- reprocess rounds --------------------------------------------------------
+#
+# reprocess rounds relee raw_responses (entity='round') local y no debe
+# construir un MylClient bajo ninguna circunstancia: es la garantia de que
+# el comando no puede hacer una llamada de red, no solo que no la hace hoy.
+
+
+def test_reprocess_rounds_never_constructs_a_client(tmp_path, monkeypatch):
+    db_path = tmp_path / "meta.duckdb"
+    connect(db_path).close()
+
+    class ExplodingClient:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("reprocess rounds no debe construir un MylClient")
+
+    monkeypatch.setattr(cli_main, "MylClient", ExplodingClient)
+    calls = []
+    monkeypatch.setattr(
+        cli_main,
+        "reprocess_rounds",
+        lambda con: calls.append(con) or ReprocessResult(payloads_processed=0, matches_upserted=0),
+    )
+
+    result = runner.invoke(app, ["reprocess", "rounds", "--db", str(db_path)])
+
+    assert result.exit_code == 0
+    assert len(calls) == 1
+
+
+def test_reprocess_rounds_reports_payload_and_row_counts(tmp_path, monkeypatch):
+    db_path = tmp_path / "meta.duckdb"
+    connect(db_path).close()
+    monkeypatch.setattr(
+        cli_main,
+        "reprocess_rounds",
+        lambda con: ReprocessResult(
+            payloads_processed=10141, matches_upserted=82709, players_upserted=5270, races_upserted=17
+        ),
+    )
+
+    result = runner.invoke(app, ["reprocess", "rounds", "--db", str(db_path)])
+
+    assert result.exit_code == 0
+    assert "10141" in result.stdout
+    assert "82709" in result.stdout
+
+
+def test_reprocess_rounds_creates_the_schema_if_missing(tmp_path, monkeypatch):
+    """--db apunta a un archivo que todavia no existe: el comando debe
+    poder correr igual (crea/migra el esquema) en vez de fallar."""
+    db_path = tmp_path / "brand_new.duckdb"
+    calls = []
+    monkeypatch.setattr(
+        cli_main,
+        "reprocess_rounds",
+        lambda con: calls.append(con) or ReprocessResult(),
+    )
+
+    result = runner.invoke(app, ["reprocess", "rounds", "--db", str(db_path)])
+
+    assert result.exit_code == 0
+    assert len(calls) == 1

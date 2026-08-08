@@ -7,6 +7,7 @@ import typer
 
 from myl_meta.client.graphql import MylClient
 from myl_meta.ingest.races import DEFAULT_MAX_BATCHES, sync_races
+from myl_meta.ingest.reprocess import reprocess_rounds
 from myl_meta.ingest.rounds import DEFAULT_BATCH_SIZE, PBR_FORMAT, sync_rounds
 from myl_meta.ingest.standings import sync_standings
 from myl_meta.ingest.tournaments import sync_tournaments
@@ -15,8 +16,10 @@ from myl_meta.storage.db import connect, migrate
 app = typer.Typer(help="Analitica del metajuego competitivo de Mitos y Leyendas")
 sync_app = typer.Typer(help="Ingesta desde torneos.myl.cl")
 check_app = typer.Typer(help="Verificaciones sobre la data ingerida")
+reprocess_app = typer.Typer(help="Reprocesa datos ya guardados localmente en raw_responses, sin red")
 app.add_typer(sync_app, name="sync")
 app.add_typer(check_app, name="check")
+app.add_typer(reprocess_app, name="reprocess")
 
 DEFAULT_DB = "data/myl_meta.duckdb"
 
@@ -179,6 +182,29 @@ def sync_all_command(
         f" (cuarentena {rounds.quarantined}, {rounds.failed_batches} lotes fallidos)"
         f" | standings {standings.upserted}"
     )
+
+
+@reprocess_app.command("rounds")
+def reprocess_rounds_command(db: str = DEFAULT_DB) -> None:
+    """Re-parsea los payloads 'round' ya guardados en raw_responses con los
+    parsers actuales (rellena player_person_id, opponent_person_id, is_bye)
+    y hace upsert de matches/players/races. No construye ningun MylClient:
+    no puede hacer ninguna llamada de red, ni siquiera por accidente."""
+    con = _open(db)
+    result = reprocess_rounds(con)
+    con.close()
+    typer.echo(
+        f"payloads reprocesados: {result.payloads_processed}"
+        f" | matches: {result.matches_upserted}"
+        f" | players: {result.players_upserted}"
+        f" | races: {result.races_upserted}"
+        f" | cuarentena: {result.quarantined}"
+    )
+    if result.skipped_unknown_tournament:
+        typer.echo(
+            f"AVISO: {result.skipped_unknown_tournament} rondas guardadas sin fila"
+            " correspondiente en rounds; se omitieron"
+        )
 
 
 @check_app.command("bo3")
