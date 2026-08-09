@@ -1,0 +1,384 @@
+{
+  "formato": "Primer Bloque - Racial Edicion",
+  "generado": "2026-08-08",
+  "periodos": [
+    {
+      "label": "2025-12",
+      "post_date": "2025-12-03",
+      "effective_from": "2025-12-04",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-03-12-2025/",
+      "cambios": [
+        {
+          "card_name": "Goblin Stone",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Tótem): Goblin Stone se puede utilizar por 3 copias (antes se permitían sólo 2 copias)"
+        },
+        {
+          "card_name": "La Iliada",
+          "copies_before": 1,
+          "copies_after": 2,
+          "change_type": "liberada",
+          "raw_text": "(Oro): La Iliada se puede utilizar por 2 copias (antes se permitía sólo 1 copia)"
+        },
+        {
+          "card_name": "Ofrenda a los Dioses",
+          "copies_before": 1,
+          "copies_after": 2,
+          "change_type": "liberada",
+          "raw_text": "(Oro): Ofrenda a los Dioses se puede utilizar por 2 copias (antes se permitía sólo 1 copia)"
+        },
+        {
+          "card_name": "Constantino",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Constantino se puede utilizar por 3 copias (antes se permitían sólo 2 copias)"
+        },
+        {
+          "card_name": "Conand",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Conand se puede utilizar por 3 copias (antes se permitían sólo 2 copias)"
+        },
+        {
+          "card_name": "Linaje Celta",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Oro): Linaje Celta se puede utilizar por 3 copias (antes se permitían sólo 2 copias)"
+        },
+        {
+          "card_name": "Jeroglíficos",
+          "copies_before": 3,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "(Oro): Jeroglíficos se puede utilizar sólo por 1 copia (antes se permitían 3 copias)"
+        }
+      ]
+    },
+    {
+      "label": "2026-02",
+      "post_date": "2026-02-04",
+      "effective_from": "2026-02-05",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-04-02-2026/",
+      "cambios": [
+        {
+          "card_name": "Cathbadh el Druida",
+          "copies_before": 0,
+          "copies_after": 1,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Cathbadh el Druida se puede utilizar por 1 copia (antes estaba prohibido)"
+        },
+        {
+          "card_name": "Nut",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Nut se puede utilizar por 3 copias (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Dragón Nival",
+          "copies_before": 3,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "(Aliado): Dragón Nival se puede utilizar sólo 1 copia (antes se permitían 3 copias)"
+        }
+      ]
+    },
+    {
+      "label": "2026-03",
+      "post_date": "2026-03-04",
+      "effective_from": "2026-03-08",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-04-03-2026/",
+      "cambios": [
+        {
+          "card_name": "Fergus",
+          "copies_before": 0,
+          "copies_after": 1,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Fergus se puede utilizar por 1 copia (antes estaba prohibido)"
+        },
+        {
+          "card_name": "Ofrenda a los Dioses",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Oro): Ofrenda a los Dioses se puede utilizar por 3 copias (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Tebas",
+          "copies_before": 2,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "(Tótem): Tebas se puede utilizar sólo 1 copia (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "La Llama Fría",
+          "copies_before": 2,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "(Talismán): La Llama Fría se puede utilizar sólo 1 copia (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Kamose el Guerrero",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Aliado): Kamose el Guerrero se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        }
+      ]
+    },
+    {
+      "label": "2026-04",
+      "post_date": "2026-04-06",
+      "effective_from": "2026-04-07",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-06-04-2026/",
+      "cambios": [
+        {
+          "card_name": "Morir de Pie",
+          "copies_before": 1,
+          "copies_after": 2,
+          "change_type": "liberada",
+          "raw_text": "(Talismán): Morir de Pie se puede utilizar por 2 copias (antes se permitía sólo 1 copia)"
+        },
+        {
+          "card_name": "Helios",
+          "copies_before": 1,
+          "copies_after": 2,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Helios se puede utilizar por 2 copias (antes se permitía sólo 1 copia)"
+        },
+        {
+          "card_name": "País sin Luz",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Tótem): País sin Luz se puede utilizar por 3 copias (antes se permitía sólo 2 copias)"
+        },
+        {
+          "card_name": "Avalon",
+          "copies_before": 0,
+          "copies_after": 1,
+          "change_type": "liberada",
+          "raw_text": "(Tótem): Avalon se puede utilizar por 1 copia (antes estaba prohibida)"
+        },
+        {
+          "card_name": "Mineros de Lapislázuli",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Talismán): Mineros de Lapislázuli se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Kernuac el Cazador",
+          "copies_before": 3,
+          "copies_after": 0,
+          "change_type": "prohibida",
+          "raw_text": "(Aliado): Kernuac el Cazador se encuentra prohibido (antes se permitían 3 copias)"
+        }
+      ]
+    },
+    {
+      "label": "2026-05",
+      "post_date": "2026-05-07",
+      "effective_from": "2026-05-08",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-07-05-2026/",
+      "cambios": []
+    },
+    {
+      "label": "2026-06",
+      "post_date": "2026-06-03",
+      "effective_from": "2026-06-04",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-03-06-2026/",
+      "cambios": [
+        {
+          "card_name": "Nuh",
+          "copies_before": 0,
+          "copies_after": 1,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Nuh se puede utilizar por 1 copia (antes estaba prohibido)"
+        },
+        {
+          "card_name": "Alquimista",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Talismán): Alquimista se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Aton",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Talismán): Aton se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Yvain del León",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Aliado): Yvain del León se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Melisende",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Aliado): Melisende se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Cultistas del Dragón",
+          "copies_before": 3,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "(Aliado): Cultistas del Dragón se puede utilizar por 1 copia (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Guerrero de la Libertad",
+          "copies_before": 1,
+          "copies_after": 0,
+          "change_type": "prohibida",
+          "raw_text": "(Aliado): Guerrero de la Libertad se encuentra prohibido (antes se permitía 1 copia)"
+        },
+        {
+          "card_name": "Yelmo Alejandrino",
+          "copies_before": 1,
+          "copies_after": 0,
+          "change_type": "prohibida",
+          "raw_text": "(Arma): Yelmo Alejandrino se encuentra prohibido (antes se permitía 1 copia)"
+        }
+      ]
+    },
+    {
+      "label": "2026-07",
+      "post_date": "2026-07-06",
+      "effective_from": "2026-07-07",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-06-07-2026/",
+      "cambios": [
+        {
+          "card_name": "Corona del Día",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Oro): Corona del Día se puede utilizar por 3 copias (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Zagreus",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Zagreus se puede utilizar por 3 copias (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Amosis I",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Amosis I se puede utilizar por 3 copias (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Marmita Druida",
+          "copies_before": 1,
+          "copies_after": 2,
+          "change_type": "liberada",
+          "raw_text": "(Oro): Marmita Druida se puede utilizar por 2 copias (antes se permitía 1 copia)"
+        },
+        {
+          "card_name": "Lady Calvaur",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Aliado): Lady Calvaur se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Herrero",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Oro): Herrero se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        }
+      ]
+    },
+    {
+      "label": "2026-08",
+      "post_date": "2026-08-05",
+      "effective_from": "2026-08-06",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-05-08-2026/",
+      "cambios": [
+        {
+          "card_name": "Antorcha Olímpica",
+          "copies_before": 1,
+          "copies_after": 0,
+          "change_type": "prohibida",
+          "raw_text": "Antorcha Olímpica se encuentra prohibida (antes se permitía 1 copia)"
+        },
+        {
+          "card_name": "Fe sin Límite",
+          "copies_before": 2,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "Fe sin Límite se puede utilizar por 1 copia (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Morir de Pie",
+          "copies_before": 2,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "Morir de Pie se puede utilizar por 1 copia (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Abu Simbel",
+          "copies_before": 3,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "Abu Simbel se puede utilizar por 1 copia (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Taliesin",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "Taliesin se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Bola de Fuego",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "Bola de Fuego se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Corona de Arturo",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "Corona de Arturo se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Connand",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "Connand se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "Traición de Macalpin",
+          "copies_before": 0,
+          "copies_after": 1,
+          "change_type": "liberada",
+          "raw_text": "Traición de Macalpin se puede utilizar por 1 copia (antes estaba prohibida)"
+        },
+        {
+          "card_name": "Montuhopet II",
+          "copies_before": 1,
+          "copies_after": 2,
+          "change_type": "liberada",
+          "raw_text": "Montuhopet II se puede utilizar por 2 copias (antes se permitía 1 copia)"
+        }
+      ]
+    }
+  ]
+}
