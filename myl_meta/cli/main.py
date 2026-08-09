@@ -5,6 +5,10 @@ from pathlib import Path
 
 import typer
 
+from myl_meta.banlist.fetch import fetch_posts
+from myl_meta.banlist.load import coverage, load_banlist
+from myl_meta.banlist.model import default_banlist_path, load_banlist_file
+from myl_meta.banlist.validate import BanlistValidationError
 from myl_meta.client.graphql import MylClient
 from myl_meta.ingest.races import DEFAULT_MAX_BATCHES, sync_races
 from myl_meta.ingest.reprocess import reprocess_rounds
@@ -17,11 +21,14 @@ app = typer.Typer(help="Analitica del metajuego competitivo de Mitos y Leyendas"
 sync_app = typer.Typer(help="Ingesta desde torneos.myl.cl")
 check_app = typer.Typer(help="Verificaciones sobre la data ingerida")
 reprocess_app = typer.Typer(help="Reprocesa datos ya guardados localmente en raw_responses, sin red")
+banlist_app = typer.Typer(help="Periodos de banlist para segmentar el metajuego")
 app.add_typer(sync_app, name="sync")
 app.add_typer(check_app, name="check")
 app.add_typer(reprocess_app, name="reprocess")
+app.add_typer(banlist_app, name="banlist")
 
 DEFAULT_DB = "data/myl_meta.duckdb"
+DEFAULT_BANLIST_RAW_DIR = "data/banlists/raw"
 
 
 def _validate_finite_rate(value: float) -> float:
@@ -234,3 +241,80 @@ def check_bo3(db: str = DEFAULT_DB) -> None:
             f"AVISO: solo {100 * bo3 / total:.1f}% de los matches son 2-0 o 2-1;"
             " no son al mejor de 3 y la metrica del dado derivado no aplica a todos"
         )
+
+
+@banlist_app.command("fetch")
+def banlist_fetch_command(
+    out: str = DEFAULT_BANLIST_RAW_DIR,
+    last: int = typer.Option(9, min=1, help="Cuantos posts recientes bajar."),
+    rate: float = RateOption,
+) -> None:
+    """Baja los posts de banlist general del blog a la capa cruda en disco.
+    Solo se usa al preparar o revisar la transcripcion."""
+    result = fetch_posts(Path(out), last=last, rate_per_sec=rate)
+    typer.echo(f"posts guardados: {len(result.saved)} en {out}")
+    for path in result.saved:
+        typer.echo(f"  {path.name}")
+    for url, error in result.failed:
+        typer.echo(f"AVISO: no se pudo bajar {url}: {error}")
+    for url in result.unrecognized:
+        typer.echo(f"AVISO: url no reconocida (no calza con ninguna fecha valida): {url}")
+
+
+@banlist_app.command("load")
+def banlist_load_command(
+    db: str = DEFAULT_DB,
+    json_path: str | None = typer.Option(
+        None, help="Ruta del archivo curado (por defecto: el del paquete)."
+    ),
+) -> None:
+    """Valida el archivo curado y lo carga. Si la validacion falla no se toca
+    la base y se listan todos los problemas de una vez."""
+    source = Path(json_path) if json_path else default_banlist_path()
+    banlist = load_banlist_file(source)
+    con = _open(db)
+    try:
+        result = load_banlist(con, banlist)
+    except BanlistValidationError as exc:
+        for problem in exc.problems:
+            typer.echo(f"{problem.rule}  {problem.where}: {problem.detail}")
+        typer.echo(f"ERROR: {len(exc.problems)} problema(s); la base quedo intacta")
+        raise typer.Exit(code=1) from exc
+    finally:
+        con.close()
+    typer.echo(f"banlists: {result.periods} periodo(s), {result.changes} cambio(s)")
+
+
+@banlist_app.command("show")
+def banlist_show_command(db: str = DEFAULT_DB, format_name: str = PBR_FORMAT) -> None:
+    """Periodos cargados y cobertura sobre los datos ingeridos."""
+    con = _open(db)
+    periods = con.execute(
+        """
+        SELECT p.label, p.effective_from, p.effective_to, count(c.card_name)
+        FROM banlist_periods p
+        LEFT JOIN banlist_changes c ON c.period_id = p.id
+        GROUP BY 1, 2, 3
+        ORDER BY p.effective_from
+        """
+    ).fetchall()
+    if not periods:
+        con.close()
+        typer.echo("sin periodos cargados; corre 'myl-meta banlist load'")
+        return
+    for label, effective_from, effective_to, changes in periods:
+        hasta = effective_to if effective_to is not None else "vigente"
+        typer.echo(f"{label}  {effective_from} -> {hasta}  ({changes} cambios)")
+    typer.echo("")
+    result = coverage(con, format_name=format_name)
+    con.close()
+    if not result.rows:
+        typer.echo("sin torneos ingeridos en el formato; corre 'myl-meta sync all'")
+    else:
+        for row in result.rows:
+            label = row.period_label if row.period_label is not None else "sin periodo"
+            typer.echo(f"{label:14s} torneos={row.tournaments:5d}  partidas={row.matches:7d}")
+    typer.echo(
+        f"{'excluidos por formato':14s} torneos={result.excluded_tournaments:5d}"
+        f"  partidas={result.excluded_matches:7d}  (formato != {format_name!r})"
+    )

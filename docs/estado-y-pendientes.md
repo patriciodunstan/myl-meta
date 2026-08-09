@@ -84,10 +84,32 @@ por completo. **Cualquier métrica agregada sobre varios periodos es engañosa.*
 - `blog.myl.cl/banlist-racial-edicion-primer-bloque/` es la foto del estado **actual** de
   este formato, sin histórico y con retraso respecto a los posts generales.
 
-**El problema de diseño:** los posts generales publican **deltas** (qué se prohíbe, qué se
-limita, qué se libera), no estados completos. Reconstruir qué era legal en una fecha
-pasada exige tomar la lista completa actual y **desandar los deltas hacia atrás**. Es
-reconstruible, pero necesita diseño explícito, no improvisación.
+**Cómo quedó resuelto:** los posts publican **deltas**, no estados completos, pero cada
+entrada declara el estado anterior entre paréntesis, así que cada cambio se describe a sí
+mismo y no hizo falta desandar nada. Los periodos se transcriben a mano a
+`myl_meta/data/banlists.json` — no hay parser del blog, a propósito — y diez reglas de
+validación cazan los errores de transcripción. La que más vale es la cadena de deltas: si
+una carta cambió antes, aquel estado final tiene que ser el estado inicial que declara el
+cambio siguiente.
+
+**Trampas de la fuente que costaron sangre y hay que recordar:**
+
+- **La vigencia no es la fecha del post, y admite excepciones por formato.** El post del
+  04-03-2026 declara vigencia general el 05 de febrero «excepto Primer Bloque que se
+  aplicará desde el Domingo 08 de Marzo».
+- **Hay meses mal escritos.** Dos posts declaran una vigencia anterior a su propia
+  publicación. El día de la semana que el propio post nombra desambigua.
+- **Los slugs no son uniformes.** Conviven `DD-MM-YYYY` y `DD-MM-YY`; el post de enero
+  2026 es `08-01-26`. Cualquier filtro que asuma cuatro dígitos pierde periodos en
+  silencio, que es exactamente lo que pasó y lo que ahora reporta `banlist fetch`.
+- **Cada post cubre siete formatos.** Hay que cortar por los anchors de encabezado del
+  HTML; una lectura lineal mezcla cartas de Racial Libre con las de Racial Edición.
+
+**Las cartas ÚNICA topan en 1 copia por regla del juego**, no por banlist. Cuando un
+post levanta una prohibición sin decir cuántas copias («X ya no está prohibido»), el
+número no se puede deducir de la banlist sola: hay que saber si la carta es ÚNICA. Es
+el caso de *Marco Antonio* (Aliado Héroe, ÚNICA) en el periodo 2026-01, que vuelve a 1
+y no a 3. Ante una liberación sin número, verificar la carta antes de escribir el dato.
 
 **Antes de diciembre 2024 no hay serie general** — solo posts sueltos por formato,
 irregulares. Los torneos anteriores no son asignables a un periodo de banlist.
@@ -112,8 +134,10 @@ Revisada y triada en el review final de rama; ninguna bloquea el uso actual.
 
 ## 7. Qué hace falta para la fase de análisis
 
-1. **Tabla de periodos de banlist**, construida desde el sitemap del blog, con el diseño
-   de reconstrucción por deltas descrito en §5. Es el prerequisito de todo lo demás.
+1. ~~**Tabla de periodos de banlist**~~ — **hecho**. `banlist_periods`, `banlist_changes` y
+   la vista `tournament_periods` ya existen, con 9 periodos desde 2025-12-04. Se cargan
+   con `myl-meta banlist load` desde `myl_meta/data/banlists.json`, que es la fuente de
+   verdad y está versionado. `myl-meta banlist show` reporta la cobertura.
 2. **Métricas segmentadas por periodo**, nunca agregadas entre periodos.
 3. **Matchups raza contra raza** — los datos ya lo permiten (`player_race_id` vs
    `opponent_race_id`), con `WHERE NOT is_bye`.

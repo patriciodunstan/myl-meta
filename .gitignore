@@ -1,7 +1,11 @@
 __pycache__/
 *.pyc
 .venv/
-data/
+# Con barra inicial: ignora SOLO el data/ de la raiz (la base DuckDB y el HTML
+# crudo de las banlists). Sin la barra, git lo aplica a cualquier directorio
+# llamado data a cualquier profundidad, y se tragaria myl_meta/data/, que es
+# dato curado del paquete y tiene que estar versionado.
+/data/
 .pytest_cache/
 .ruff_cache/
 myl_meta.egg-info/
