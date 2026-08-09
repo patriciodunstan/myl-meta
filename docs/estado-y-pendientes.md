@@ -89,6 +89,12 @@ limita, qué se libera), no estados completos. Reconstruir qué era legal en una
 pasada exige tomar la lista completa actual y **desandar los deltas hacia atrás**. Es
 reconstruible, pero necesita diseño explícito, no improvisación.
 
+**Las cartas ÚNICA topan en 1 copia por regla del juego**, no por banlist. Cuando un
+post levanta una prohibición sin decir cuántas copias («X ya no está prohibido»), el
+número no se puede deducir de la banlist sola: hay que saber si la carta es ÚNICA. Es
+el caso de *Marco Antonio* (Aliado Héroe, ÚNICA) en el periodo 2026-01, que vuelve a 1
+y no a 3. Ante una liberación sin número, verificar la carta antes de escribir el dato.
+
 **Antes de diciembre 2024 no hay serie general** — solo posts sueltos por formato,
 irregulares. Los torneos anteriores no son asignables a un periodo de banlist.
 
