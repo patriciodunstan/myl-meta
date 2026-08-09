@@ -8,6 +8,7 @@ import duckdb
 
 from myl_meta.banlist.model import BanlistFile
 from myl_meta.banlist.validate import BanlistValidationError, validate
+from myl_meta.ingest.rounds import PBR_FORMAT
 
 
 @dataclass(frozen=True)
@@ -74,3 +75,33 @@ def _insert_changes(con: duckdb.DuckDBPyConnection, banlist: BanlistFile) -> int
             rows,
         )
     return len(rows)
+
+
+@dataclass(frozen=True)
+class CoverageRow:
+    period_label: str | None
+    tournaments: int
+    matches: int
+
+
+def coverage(
+    con: duckdb.DuckDBPyConnection, format_name: str = PBR_FORMAT
+) -> list[CoverageRow]:
+    """Torneos y partidas por periodo. La fila sin periodo va primera: es el
+    numero que hay que mirar - si crece, la tabla de periodos tiene un hueco."""
+    rows = con.execute(
+        """
+        SELECT tp.period_label,
+               count(DISTINCT t.id) AS tournaments,
+               count(m.id)          AS matches
+        FROM tournaments t
+        JOIN tournament_periods tp ON tp.tournament_id = t.id
+        LEFT JOIN matches m ON m.tournament_id = t.id
+        WHERE t.format_name = ?
+        GROUP BY 1
+        ORDER BY tp.period_label IS NOT NULL, tp.period_label
+        """,
+        [format_name],
+    ).fetchall()
+    return [CoverageRow(label, int(tournaments), int(matches))
+            for label, tournaments, matches in rows]
