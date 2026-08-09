@@ -60,6 +60,49 @@
       ]
     },
     {
+      "label": "2026-01",
+      "post_date": "2026-01-08",
+      "effective_from": "2026-01-11",
+      "source_url": "https://blog.myl.cl/banlist-general-mitos-y-leyendas-08-01-26/",
+      "cambios": [
+        {
+          "card_name": "Marco Antonio",
+          "copies_before": 0,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Marco Antonio ya no está prohibido."
+        },
+        {
+          "card_name": "Rea",
+          "copies_before": 2,
+          "copies_after": 3,
+          "change_type": "liberada",
+          "raw_text": "(Aliado): Rea se puede utilizar por 3 copias (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Ptolomeo II",
+          "copies_before": 2,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "(Aliado): Ptolomeo II se puede utilizar sólo 1 copia (antes se permitían 2 copias)"
+        },
+        {
+          "card_name": "Furia Irracional",
+          "copies_before": 3,
+          "copies_after": 1,
+          "change_type": "restringida",
+          "raw_text": "(Talismán): Furia Irracional se puede utilizar sólo 1 copia (antes se permitían 3 copias)"
+        },
+        {
+          "card_name": "La Llama Fría",
+          "copies_before": 3,
+          "copies_after": 2,
+          "change_type": "restringida",
+          "raw_text": "(Talismán): La Llama Fría se puede utilizar por 2 copias (antes se permitían 3 copias)"
+        }
+      ]
+    },
+    {
       "label": "2026-02",
       "post_date": "2026-02-04",
       "effective_from": "2026-02-05",
