@@ -94,3 +94,53 @@ def test_a_failure_midway_rolls_back_to_the_previous_content(con, monkeypatch):
         load_banlist(con, _valid())
     assert con.execute("SELECT count(*) FROM banlist_periods").fetchone()[0] == 2
     assert con.execute("SELECT count(*) FROM banlist_changes").fetchone()[0] == 2
+
+
+def test_single_period_has_effective_to_null_and_loads_correctly(con):
+    """Un archivo de un solo periodo debe dejar effective_to en NULL
+    y devolver periods=1."""
+    single = BanlistFile(formato="PBR", generado=date(2026, 8, 8), periodos=[
+        _period("2026-06", "2026-06-04", "2026-06-05", [_change("CartaUnica", 3, 2)]),
+    ])
+    result = load_banlist(con, single)
+    assert result.periods == 1
+    assert result.changes == 1
+    rows = con.execute(
+        "SELECT id, label, effective_to FROM banlist_periods ORDER BY id"
+    ).fetchall()
+    assert rows == [(1, "2026-06", None)]
+
+
+def test_three_periods_with_staggered_dates_assigns_periods_correctly(con):
+    """Tres periodos con fechas no consecutivas deben derivar effective_to
+    correctamente. Cada cambio debe quedar en su periodo exacto, no en
+    un vecino: test fundamental de que los period_id se asignan en el orden
+    correcto durante la insercion."""
+    three = BanlistFile(formato="PBR", generado=date(2026, 8, 8), periodos=[
+        _period("2026-06", "2026-06-04", "2026-06-05", [_change("CartaA", 3, 2)]),
+        _period("2026-07", "2026-07-07", "2026-07-08", [_change("CartaB", 2, 1)]),
+        _period("2026-08", "2026-08-06", "2026-08-07", [_change("CartaC", 1, 0, "prohibida")]),
+    ])
+    result = load_banlist(con, three)
+    assert result.periods == 3
+    assert result.changes == 3
+
+    # Verificar que los periods tienen los effective_to correctos
+    periods = con.execute(
+        "SELECT id, label, effective_from, effective_to FROM banlist_periods ORDER BY id"
+    ).fetchall()
+    assert periods == [
+        (1, "2026-06", date(2026, 6, 5), date(2026, 7, 7)),
+        (2, "2026-07", date(2026, 7, 8), date(2026, 8, 6)),
+        (3, "2026-08", date(2026, 8, 7), None),
+    ]
+
+    # Verificar que cada cambio quedo en su periodo correcto
+    changes = con.execute(
+        "SELECT period_id, card_name FROM banlist_changes ORDER BY period_id"
+    ).fetchall()
+    assert changes == [
+        (1, "CartaA"),
+        (2, "CartaB"),
+        (3, "CartaC"),
+    ]
