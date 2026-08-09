@@ -5,12 +5,17 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 ChangeType = Literal["prohibida", "restringida", "liberada"]
 
 
 class Change(BaseModel):
+    """Cambio de restriccion de una carta. Rechaza claves desconocidas para
+    detectar typos en la transcripcion manual del JSON."""
+
+    model_config = ConfigDict(extra="forbid")
+
     card_name: str
     copies_before: int | None = None
     copies_after: int
@@ -19,6 +24,11 @@ class Change(BaseModel):
 
 
 class Period(BaseModel):
+    """Periodo de banlist. Rechaza claves desconocidas para detectar typos en
+    la transcripcion manual del JSON."""
+
+    model_config = ConfigDict(extra="forbid")
+
     label: str
     post_date: date
     effective_from: date
@@ -29,7 +39,10 @@ class Period(BaseModel):
 class BanlistFile(BaseModel):
     """periodos va en orden cronologico ascendente - el id de cada periodo en
     la base es su posicion en la lista (1..N), asi que el orden del archivo
-    determina el orden en la base."""
+    determina el orden en la base. Rechaza claves desconocidas para detectar
+    typos en la transcripcion manual del JSON."""
+
+    model_config = ConfigDict(extra="forbid")
 
     formato: str
     generado: date

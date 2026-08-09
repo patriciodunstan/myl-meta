@@ -67,3 +67,24 @@ def test_missing_raw_text_is_rejected(tmp_path):
     del payload["periodos"][0]["cambios"][0]["raw_text"]
     with pytest.raises(ValidationError):
         BanlistFile.model_validate(payload)
+
+
+def test_unknown_key_in_cambio_is_rejected(tmp_path):
+    payload = json.loads(json.dumps(VALID))
+    payload["periodos"][0]["cambios"][0]["copies_befor"] = 1  # typo
+    with pytest.raises(ValidationError):
+        load_banlist_file(_write(tmp_path, payload))
+
+
+def test_unknown_key_in_periodo_is_rejected(tmp_path):
+    payload = json.loads(json.dumps(VALID))
+    payload["periodos"][0]["effective_fron"] = "2026-08-06"  # typo
+    with pytest.raises(ValidationError):
+        load_banlist_file(_write(tmp_path, payload))
+
+
+def test_unknown_key_at_root_is_rejected(tmp_path):
+    payload = json.loads(json.dumps(VALID))
+    payload["formato_version"] = "1.0"  # unknown key at root
+    with pytest.raises(ValidationError):
+        load_banlist_file(_write(tmp_path, payload))
