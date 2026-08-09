@@ -145,6 +145,7 @@ CREATE TABLE IF NOT EXISTS banlist_changes (
     PRIMARY KEY (period_id, card_name)
 );
 
+COMMENT ON COLUMN banlist_periods.id IS 'Es la posicion cronologica ascendente del periodo dentro del archivo curado (1..N), asignada al cargar en _insert_periods - no un id arbitrario. Cualquier consulta que ordene por id depende de este invariante.';
 COMMENT ON COLUMN banlist_periods.effective_from IS 'Fecha de vigencia declarada en el post, que NO es la fecha del post - el post del 05-08-2026 declara vigencia desde el 06-08-2026. Segmentar por fecha de post correria los limites un dia.';
 COMMENT ON COLUMN banlist_periods.effective_to IS 'Derivada al cargar - el dia anterior al effective_from del periodo siguiente. NULL en el periodo vigente. No se escribe a mano.';
 COMMENT ON COLUMN banlist_changes.copies_before IS 'Copias permitidas antes del cambio, tal como el post lo declara entre parentesis. NULL si el post no lo declara.';

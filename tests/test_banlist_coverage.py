@@ -35,33 +35,52 @@ def _match(con, match_id, tournament_id):
 
 
 def test_counts_tournaments_and_matches_per_period(con):
-    _tournament(con, 1, datetime(2026, 8, 10, 12, 0))
+    _tournament(con, 1, datetime(2026, 8, 10, 12, 0))  # noqa: DTZ001 -- naive UTC is the expected DB shape
     _match(con, 100, 1)
     _match(con, 101, 1)
-    rows = coverage(con, format_name="Racial Edicion")
-    assert [(row.period_label, row.tournaments, row.matches) for row in rows] == [
+    result = coverage(con, format_name="Racial Edicion")
+    assert [(row.period_label, row.tournaments, row.matches) for row in result.rows] == [
         ("2026-08", 1, 2)
     ]
 
 
 def test_tournaments_without_period_are_reported_first(con):
-    _tournament(con, 1, datetime(2026, 8, 10, 12, 0))
+    _tournament(con, 1, datetime(2026, 8, 10, 12, 0))  # noqa: DTZ001 -- naive UTC is the expected DB shape
     _match(con, 100, 1)
-    _tournament(con, 2, datetime(2026, 1, 1, 12, 0))
+    _tournament(con, 2, datetime(2026, 1, 1, 12, 0))  # noqa: DTZ001 -- naive UTC is the expected DB shape
     _match(con, 200, 2)
     _match(con, 201, 2)
-    rows = coverage(con, format_name="Racial Edicion")
-    assert rows[0].period_label is None
-    assert (rows[0].tournaments, rows[0].matches) == (1, 2)
+    result = coverage(con, format_name="Racial Edicion")
+    assert result.rows[0].period_label is None
+    assert (result.rows[0].tournaments, result.rows[0].matches) == (1, 2)
 
 
-def test_other_formats_are_excluded(con):
-    _tournament(con, 1, datetime(2026, 8, 10, 12, 0), format_name="Imperio")
+def test_other_formats_are_excluded_from_the_per_period_rows(con):
+    _tournament(con, 1, datetime(2026, 8, 10, 12, 0), format_name="Imperio")  # noqa: DTZ001 -- naive UTC is the expected DB shape
     _match(con, 100, 1)
-    assert coverage(con, format_name="Racial Edicion") == []
+    result = coverage(con, format_name="Racial Edicion")
+    assert result.rows == []
+
+
+def test_other_formats_are_counted_separately_as_excluded(con):
+    """809 de 4002 torneos reales nunca aparecen en ninguna fila de
+    'banlist show' porque son de otro formato - I3: ese numero tiene que ser
+    visible, no fundirse en silencio con 'sin torneos'."""
+    _tournament(con, 1, datetime(2026, 8, 10, 12, 0), format_name="Racial Edicion")  # noqa: DTZ001 -- naive UTC is the expected DB shape
+    _match(con, 100, 1)
+    _tournament(con, 2, datetime(2026, 8, 11, 12, 0), format_name="Imperio")  # noqa: DTZ001 -- naive UTC is the expected DB shape
+    _match(con, 200, 2)
+    _match(con, 201, 2)
+    _tournament(con, 3, datetime(2026, 8, 12, 12, 0), format_name="Imperio")  # noqa: DTZ001 -- naive UTC is the expected DB shape
+    result = coverage(con, format_name="Racial Edicion")
+    assert [(row.period_label, row.tournaments, row.matches) for row in result.rows] == [
+        ("2026-08", 1, 1)
+    ]
+    assert result.excluded_tournaments == 2
+    assert result.excluded_matches == 2
 
 
 def test_a_tournament_without_matches_still_counts_as_a_tournament(con):
-    _tournament(con, 1, datetime(2026, 8, 10, 12, 0))
-    rows = coverage(con, format_name="Racial Edicion")
-    assert [(row.tournaments, row.matches) for row in rows] == [(1, 0)]
+    _tournament(con, 1, datetime(2026, 8, 10, 12, 0))  # noqa: DTZ001 -- naive UTC is the expected DB shape
+    result = coverage(con, format_name="Racial Edicion")
+    assert [(row.tournaments, row.matches) for row in result.rows] == [(1, 0)]

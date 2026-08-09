@@ -78,6 +78,25 @@ def test_v4_source_urls_must_be_unique():
     assert "V4" in _rules(problems)
 
 
+def test_v4_accepts_a_two_digit_year_slug_that_matches_post_date():
+    """08-01-26 es el slug real del post de enero 2026 (2026-01-08)."""
+    problems = validate(_file([_period(
+        "2026-01", "2026-01-08", "2026-01-11",
+        url="https://blog.myl.cl/banlist-general-mitos-y-leyendas-08-01-26/",
+    )]))
+    assert "V4" not in _rules(problems)
+
+
+def test_v4_two_digit_year_slug_that_does_not_match_post_date_still_fails():
+    """Aceptar el ano de dos digitos no debe relajar la comprobacion: el slug
+    tiene que seguir coincidiendo con post_date."""
+    problems = validate(_file([_period(
+        "2026-01", "2026-01-09", "2026-01-11",
+        url="https://blog.myl.cl/banlist-general-mitos-y-leyendas-08-01-26/",
+    )]))
+    assert "V4" in _rules(problems)
+
+
 def test_v5_copies_out_of_range():
     problems = validate(_file([_period(cambios=[_change(after=7, kind="liberada")])]))
     assert "V5" in _rules(problems)
@@ -138,3 +157,29 @@ def test_v10_empty_card_name():
 def test_all_problems_are_reported_not_just_the_first():
     problems = validate(_file([_period(eff="2026-08-04", cambios=[_change(before=2, after=2)])]))
     assert {"V2", "V6"} <= _rules(problems)
+
+
+def test_v11_a_70_day_gap_between_periods_is_flagged():
+    """Un hueco de dos meses (70 dias) es justo el modo de falla que dejo
+    pasar el periodo 2026-01 sin detectarse: la serie real es mensual."""
+    problems = validate(_file([
+        _period("2025-12", "2025-12-03", "2025-12-04", [_change("Carta A")]),
+        _period("2026-02", "2026-02-04", "2026-02-13", [_change("Carta B")]),
+    ]))
+    assert "V11" in _rules(problems)
+
+
+def test_v11_a_38_day_gap_is_within_the_observed_range_and_not_flagged():
+    """38 dias es el mayor salto observado en la serie real (ver comentario
+    junto a GAP_WARN_DAYS)."""
+    problems = validate(_file([
+        _period("2026-06", "2026-06-03", "2026-06-04"),
+        _period("2026-07", "2026-07-06", "2026-07-07"),
+    ]))
+    assert "V11" not in _rules(problems)
+
+
+def test_v11_the_real_curated_file_never_triggers_it():
+    from myl_meta.banlist.model import load_banlist_file
+    problems = validate(load_banlist_file())
+    assert "V11" not in _rules(problems)

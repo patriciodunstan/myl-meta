@@ -246,7 +246,7 @@ def check_bo3(db: str = DEFAULT_DB) -> None:
 @banlist_app.command("fetch")
 def banlist_fetch_command(
     out: str = DEFAULT_BANLIST_RAW_DIR,
-    last: int = typer.Option(7, min=1, help="Cuantos posts recientes bajar."),
+    last: int = typer.Option(9, min=1, help="Cuantos posts recientes bajar."),
     rate: float = RateOption,
 ) -> None:
     """Baja los posts de banlist general del blog a la capa cruda en disco.
@@ -257,6 +257,8 @@ def banlist_fetch_command(
         typer.echo(f"  {path.name}")
     for url, error in result.failed:
         typer.echo(f"AVISO: no se pudo bajar {url}: {error}")
+    for url in result.unrecognized:
+        typer.echo(f"AVISO: url no reconocida (no calza con ninguna fecha valida): {url}")
 
 
 @banlist_app.command("load")
@@ -284,7 +286,7 @@ def banlist_load_command(
 
 
 @banlist_app.command("show")
-def banlist_show_command(db: str = DEFAULT_DB) -> None:
+def banlist_show_command(db: str = DEFAULT_DB, format_name: str = PBR_FORMAT) -> None:
     """Periodos cargados y cobertura sobre los datos ingeridos."""
     con = _open(db)
     periods = con.execute(
@@ -304,11 +306,15 @@ def banlist_show_command(db: str = DEFAULT_DB) -> None:
         hasta = effective_to if effective_to is not None else "vigente"
         typer.echo(f"{label}  {effective_from} -> {hasta}  ({changes} cambios)")
     typer.echo("")
-    rows = coverage(con)
+    result = coverage(con, format_name=format_name)
     con.close()
-    if not rows:
+    if not result.rows:
         typer.echo("sin torneos ingeridos en el formato; corre 'myl-meta sync all'")
-        return
-    for row in rows:
-        label = row.period_label if row.period_label is not None else "sin periodo"
-        typer.echo(f"{label:14s} torneos={row.tournaments:5d}  partidas={row.matches:7d}")
+    else:
+        for row in result.rows:
+            label = row.period_label if row.period_label is not None else "sin periodo"
+            typer.echo(f"{label:14s} torneos={row.tournaments:5d}  partidas={row.matches:7d}")
+    typer.echo(
+        f"{'excluidos por formato':14s} torneos={result.excluded_tournaments:5d}"
+        f"  partidas={result.excluded_matches:7d}  (formato != {format_name!r})"
+    )

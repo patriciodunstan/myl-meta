@@ -11,8 +11,16 @@ from dataclasses import dataclass
 
 from myl_meta.banlist.model import BanlistFile
 
-SLUG_DATE = re.compile(r"-(\d{2})-(\d{2})-(\d{4})/?$")
+# Acepta ano de 4 digitos (DD-MM-YYYY) o de 2 digitos (DD-MM-YY, como el post
+# de enero 2026: 08-01-26). El grupo del ano se normaliza en _normalize_year.
+SLUG_DATE = re.compile(r"-(\d{2})-(\d{2})-(\d{2}|\d{4})/?$")
 VALID_COPIES = {0, 1, 2, 3}
+
+# La serie real es mensual, con saltos entre effective_from consecutivos
+# observados entre 25 y 38 dias. 45 da margen sobre el mayor salto observado
+# sin dejar pasar un mes completo saltado: el hueco que dejo pasar el periodo
+# 2026-01 sin detectarse habria sido de mas de 60 dias.
+GAP_WARN_DAYS = 45
 
 
 @dataclass(frozen=True)
@@ -39,6 +47,12 @@ def validate(banlist: BanlistFile) -> list[Problem]:
     return problems
 
 
+def _normalize_year(year: str) -> int:
+    """YY -> 20YY, igual que fetch.py para el mismo formato de slug."""
+    value = int(year)
+    return 2000 + value if len(year) == 2 else value
+
+
 def _periods_rules(banlist: BanlistFile) -> list[Problem]:
     problems: list[Problem] = []
     seen_labels: set[str] = set()
@@ -56,6 +70,15 @@ def _periods_rules(banlist: BanlistFile) -> list[Problem]:
                     f" anterior ({previous.effective_from}); la lista va en orden cronologico"
                     " ascendente y sin empates",
                 ))
+            else:
+                gap = (period.effective_from - previous.effective_from).days
+                if gap > GAP_WARN_DAYS:
+                    problems.append(Problem(
+                        "V11", where,
+                        f"{gap} dias entre el periodo {previous.label} ({previous.effective_from})"
+                        f" y {period.label} ({period.effective_from}); la serie es mensual, esto"
+                        " probablemente significa que falta un post de banlist en el medio",
+                    ))
 
         if period.effective_from < period.post_date:
             problems.append(Problem(
@@ -74,10 +97,11 @@ def _periods_rules(banlist: BanlistFile) -> list[Problem]:
         match = SLUG_DATE.search(period.source_url)
         if match is None:
             problems.append(Problem(
-                "V4", where, f"la url no termina en DD-MM-YYYY: {period.source_url}",
+                "V4", where, f"la url no termina en DD-MM-YYYY ni DD-MM-YY: {period.source_url}",
             ))
         else:
-            day, month, year = (int(part) for part in match.groups())
+            day_str, month_str, year_str = match.groups()
+            day, month, year = int(day_str), int(month_str), _normalize_year(year_str)
             if (year, month, day) != (
                 period.post_date.year, period.post_date.month, period.post_date.day
             ):

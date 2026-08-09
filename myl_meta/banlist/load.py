@@ -84,11 +84,25 @@ class CoverageRow:
     matches: int
 
 
+@dataclass(frozen=True)
+class CoverageResult:
+    """rows solo cubre format_name. excluded_tournaments/excluded_matches son
+    los torneos y partidas de CUALQUIER otro formato - I3: sin este numero,
+    'sin torneos ingeridos en el formato' es indistinguible de 'excedi el
+    formato y hay 800 torneos escondidos'. No se desglosan por periodo: son
+    un total, el punto es notar que existen, no donde caen."""
+    rows: list[CoverageRow]
+    excluded_tournaments: int
+    excluded_matches: int
+
+
 def coverage(
     con: duckdb.DuckDBPyConnection, format_name: str = PBR_FORMAT
-) -> list[CoverageRow]:
-    """Torneos y partidas por periodo. La fila sin periodo va primera: es el
-    numero que hay que mirar - si crece, la tabla de periodos tiene un hueco."""
+) -> CoverageResult:
+    """Torneos y partidas por periodo, acotado a format_name. La fila sin
+    periodo va primera: es el numero que hay que mirar - si crece, la tabla
+    de periodos tiene un hueco. Los torneos de otro formato no cuentan ahi
+    (verian igual con o sin hueco): se reportan aparte en excluded_*."""
     rows = con.execute(
         """
         SELECT tp.period_label,
@@ -103,5 +117,18 @@ def coverage(
         """,
         [format_name],
     ).fetchall()
-    return [CoverageRow(label, int(tournaments), int(matches))
-            for label, tournaments, matches in rows]
+    excluded_tournaments, excluded_matches = con.execute(
+        """
+        SELECT count(DISTINCT t.id), count(m.id)
+        FROM tournaments t
+        LEFT JOIN matches m ON m.tournament_id = t.id
+        WHERE t.format_name IS DISTINCT FROM ?
+        """,
+        [format_name],
+    ).fetchone()
+    return CoverageResult(
+        rows=[CoverageRow(label, int(tournaments), int(matches))
+              for label, tournaments, matches in rows],
+        excluded_tournaments=int(excluded_tournaments),
+        excluded_matches=int(excluded_matches),
+    )
