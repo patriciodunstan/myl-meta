@@ -1,3 +1,5 @@
+from datetime import date, datetime
+
 import pytest
 
 from myl_meta.ingest.standings import sync_standings
@@ -321,3 +323,33 @@ def test_sync_twice_with_tied_rounds_fed_in_different_order_leaves_no_orphan(tmp
     ).fetchall()
     assert rows == [(910, 1)]
     connection.close()
+
+
+def test_since_excludes_tournaments_that_started_before_the_cutoff(con):
+    """Sin este filtro, sync_standings hace un request por torneo sobre el
+    historico completo: decenas de miles de requests para una ventana que en
+    la practica son unos pocos miles."""
+    upsert(
+        con,
+        "tournaments",
+        [{"id": 100, "format_name": "Racial Edición", "status_name": "Terminado",
+          "start_date": datetime(2024, 5, 1, 10, 0)}],  # noqa: DTZ001
+        keys=["id"],
+    )
+    client = FakeClient({501: {"Standing": [standing_row(7, 1)]}})
+    sync_standings(client, con, since=date(2026, 1, 1))
+    assert client.calls == []
+    assert con.execute("SELECT count(*) FROM standings").fetchone()[0] == 0
+
+
+def test_since_keeps_tournaments_inside_the_window(con):
+    upsert(
+        con,
+        "tournaments",
+        [{"id": 100, "format_name": "Racial Edición", "status_name": "Terminado",
+          "start_date": datetime(2026, 3, 1, 10, 0)}],  # noqa: DTZ001
+        keys=["id"],
+    )
+    client = FakeClient({501: {"Standing": [standing_row(7, 1)]}})
+    sync_standings(client, con, since=date(2026, 1, 1))
+    assert client.calls == [{"tournamentId": 100, "roundId": 501}]

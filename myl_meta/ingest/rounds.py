@@ -3,6 +3,7 @@ allTournamentRounds(tournamentId_in: [...]) por lote trae las rondas de
 varios torneos con TournamentMatches ya anidado, en vez de un request por
 torneo mas un request por ronda."""
 from collections.abc import Iterable
+from datetime import date
 
 from myl_meta.ingest.queries import ROUNDS_BATCH
 from myl_meta.ingest.result import SyncResult
@@ -14,15 +15,29 @@ FINISHED_STATUSES = {"Terminado", "Reportado"}
 DEFAULT_BATCH_SIZE = 100
 
 
-def pending_tournament_ids(con, format_name: str) -> list[int]:
-    rows = con.execute(
-        """
+def pending_tournament_ids(con, format_name: str, since: date | None = None) -> list[int]:
+    """since acota la ingesta por fecha de inicio del torneo.
+
+    Sin since se recorre el historico completo, que son decenas de miles de
+    torneos y horas de ingesta. El analisis trabaja siempre sobre una ventana
+    de periodos de banlist, asi que acotar es lo normal y no la excepcion.
+
+    Los torneos sin start_date quedan FUERA cuando se pasa since: no hay forma
+    de saber si caen en la ventana, y sin fecha tampoco son asignables a un
+    periodo de banlist, o sea que no entran en ninguna metrica segmentada.
+    """
+    sql = """
         SELECT id FROM tournaments
         WHERE format_name = ? AND NOT COALESCE(rounds_synced, FALSE)
-        ORDER BY start_date NULLS LAST, id
-        """,
-        [format_name],
-    ).fetchall()
+    """
+    params: list[object] = [format_name]
+    if since is not None:
+        # start_date es TIMESTAMP y since es DATE: DuckDB promueve la fecha a
+        # medianoche, asi que un torneo del mismo dia de la vigencia entra.
+        sql += " AND start_date >= ?"
+        params.append(since)
+    sql += " ORDER BY start_date NULLS LAST, id"
+    rows = con.execute(sql, params).fetchall()
     return [row[0] for row in rows]
 
 
@@ -81,10 +96,12 @@ def sync_rounds(
     format_name: str = PBR_FORMAT,
     finished_statuses: set[str] | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    since: date | None = None,
 ) -> SyncResult:
+    """since acota por fecha de inicio del torneo, ver pending_tournament_ids."""
     finished = finished_statuses if finished_statuses is not None else FINISHED_STATUSES
     result = SyncResult()
-    for batch_ids in _batches(pending_tournament_ids(con, format_name), batch_size):
+    for batch_ids in _batches(pending_tournament_ids(con, format_name, since), batch_size):
         con.execute("BEGIN TRANSACTION")
         try:
             result = result + _sync_batch(client, con, batch_ids, finished)
