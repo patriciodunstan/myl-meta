@@ -11,6 +11,7 @@ from myl_meta.banlist.load import coverage, load_banlist
 from myl_meta.banlist.model import default_banlist_path, load_banlist_file
 from myl_meta.banlist.validate import BanlistValidationError
 from myl_meta.client.graphql import MylClient
+from myl_meta.ingest.progress import Progress, format_progress
 from myl_meta.ingest.races import DEFAULT_MAX_BATCHES, sync_races
 from myl_meta.ingest.reprocess import reprocess_rounds
 from myl_meta.ingest.rounds import DEFAULT_BATCH_SIZE, PBR_FORMAT, sync_rounds
@@ -112,6 +113,17 @@ def _parse_since(value: str | None) -> date | None:
         raise typer.BadParameter(f"fecha invalida {value!r}, se espera YYYY-MM-DD") from exc
 
 
+def _printer(rows_label: str):
+    """Imprime una linea por lote. Es la unica forma de ver el avance: DuckDB
+    admite un escritor o varios lectores, nunca ambos, asi que mientras la
+    ingesta corre ningun otro proceso puede abrir la base para consultarla."""
+
+    def report(progress: Progress) -> None:
+        typer.echo(format_progress(progress, rows_label=rows_label))
+
+    return report
+
+
 def _open(db: str):
     con = connect(Path(db))
     migrate(con)
@@ -154,7 +166,7 @@ def sync_rounds_command(
     con = _open(db)
     result = sync_rounds(
         _client(rate), con, format_name=format_name, batch_size=batch_size,
-        since=_parse_since(since),
+        since=_parse_since(since), on_progress=_printer("matches"),
     )
     con.close()
     typer.echo(
@@ -172,7 +184,8 @@ def sync_standings_command(
 ) -> None:
     con = _open(db)
     result = sync_standings(
-        _client(rate), con, format_name=format_name, since=_parse_since(since)
+        _client(rate), con, format_name=format_name, since=_parse_since(since),
+        on_progress=_printer("standings"),
     )
     con.close()
     typer.echo(f"standings: {result.upserted} guardados")
@@ -214,9 +227,12 @@ def sync_all_command(
     window = _parse_since(since)
     tournaments = sync_tournaments(client, con, max_pages=max_pages)
     rounds = sync_rounds(
-        client, con, format_name=format_name, batch_size=batch_size, since=window
+        client, con, format_name=format_name, batch_size=batch_size, since=window,
+        on_progress=_printer("matches"),
     )
-    standings = sync_standings(client, con, format_name=format_name, since=window)
+    standings = sync_standings(
+        client, con, format_name=format_name, since=window, on_progress=_printer("standings")
+    )
     con.close()
     typer.echo(
         f"torneos {tournaments.upserted} | matches {rounds.upserted}"

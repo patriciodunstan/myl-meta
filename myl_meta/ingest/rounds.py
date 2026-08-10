@@ -2,9 +2,11 @@
 allTournamentRounds(tournamentId_in: [...]) por lote trae las rondas de
 varios torneos con TournamentMatches ya anidado, en vez de un request por
 torneo mas un request por ronda."""
+import time
 from collections.abc import Iterable
 from datetime import date
 
+from myl_meta.ingest.progress import Progress, ProgressCallback
 from myl_meta.ingest.queries import ROUNDS_BATCH
 from myl_meta.ingest.result import SyncResult
 from myl_meta.ingest.schemas import parse_round, parse_round_detail
@@ -97,11 +99,21 @@ def sync_rounds(
     finished_statuses: set[str] | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
     since: date | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> SyncResult:
-    """since acota por fecha de inicio del torneo, ver pending_tournament_ids."""
+    """since acota por fecha de inicio del torneo, ver pending_tournament_ids.
+
+    on_progress se llama al cerrar cada lote, tambien cuando el lote fallo: una
+    corrida que se esta rompiendo lote a lote tiene que verse mientras pasa, no
+    al final.
+    """
     finished = finished_statuses if finished_statuses is not None else FINISHED_STATUSES
+    pending = pending_tournament_ids(con, format_name, since)
+    all_batches = list(_batches(pending, batch_size))
+    started = time.monotonic()
     result = SyncResult()
-    for batch_ids in _batches(pending_tournament_ids(con, format_name, since), batch_size):
+    done = 0
+    for index, batch_ids in enumerate(all_batches, start=1):
         con.execute("BEGIN TRANSACTION")
         try:
             result = result + _sync_batch(client, con, batch_ids, finished)
@@ -111,4 +123,16 @@ def sync_rounds(
             result = result + SyncResult(failed_batches=1)
         else:
             con.execute("COMMIT")
+        done += len(batch_ids)
+        if on_progress is not None:
+            on_progress(
+                Progress(
+                    done=done,
+                    total=len(pending),
+                    rows=result.upserted,
+                    elapsed_seconds=time.monotonic() - started,
+                    batch=index,
+                    batches=len(all_batches),
+                )
+            )
     return result

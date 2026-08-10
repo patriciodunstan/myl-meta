@@ -1,11 +1,17 @@
 """Ingesta del standing final (el de la ultima ronda) de cada torneo."""
+import time
 from datetime import date
 
+from myl_meta.ingest.progress import Progress, ProgressCallback
 from myl_meta.ingest.queries import STANDING
 from myl_meta.ingest.result import SyncResult
 from myl_meta.ingest.rounds import FINISHED_STATUSES, PBR_FORMAT
 from myl_meta.ingest.schemas import parse_standing
 from myl_meta.storage.repositories import save_raw, upsert
+
+# standings avanza de a un torneo por request, asi que reportar cada uno seria
+# ruido. Cada 25 da una linea cada ~25 segundos al ritmo por defecto.
+PROGRESS_EVERY = 25
 
 
 def _pending(
@@ -53,11 +59,18 @@ def sync_standings(
     format_name: str = PBR_FORMAT,
     finished_statuses: set[str] | None = None,
     since: date | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> SyncResult:
-    """since acota por fecha de inicio del torneo, ver _pending."""
+    """since acota por fecha de inicio del torneo, ver _pending.
+
+    on_progress se llama cada PROGRESS_EVERY torneos y una vez al terminar, para
+    que el ultimo tramo incompleto tambien se vea.
+    """
     finished = finished_statuses if finished_statuses is not None else FINISHED_STATUSES
+    pending = _pending(con, format_name, finished, since)
+    started = time.monotonic()
     result = SyncResult()
-    for tournament_id, round_id, status_name in _pending(con, format_name, finished, since):
+    for done, (tournament_id, round_id, status_name) in enumerate(pending, start=1):
         data = client.execute(
             STANDING, {"TournamentStandingInput": {"tournamentId": tournament_id, "roundId": round_id}}
         )["TournamentStanding"]
@@ -74,5 +87,14 @@ def sync_standings(
         if status_name in finished:
             con.execute(
                 "UPDATE tournaments SET standings_synced = TRUE WHERE id = ?", [tournament_id]
+            )
+        if on_progress is not None and (done % PROGRESS_EVERY == 0 or done == len(pending)):
+            on_progress(
+                Progress(
+                    done=done,
+                    total=len(pending),
+                    rows=result.upserted,
+                    elapsed_seconds=time.monotonic() - started,
+                )
             )
     return result
