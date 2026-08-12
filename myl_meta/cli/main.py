@@ -1,6 +1,7 @@
 """CLI de myl-meta."""
 import math
 import os
+from datetime import date
 from pathlib import Path
 
 import typer
@@ -10,6 +11,7 @@ from myl_meta.banlist.load import coverage, load_banlist
 from myl_meta.banlist.model import default_banlist_path, load_banlist_file
 from myl_meta.banlist.validate import BanlistValidationError
 from myl_meta.client.graphql import MylClient
+from myl_meta.ingest.progress import Progress, format_progress
 from myl_meta.ingest.races import DEFAULT_MAX_BATCHES, sync_races
 from myl_meta.ingest.reprocess import reprocess_rounds
 from myl_meta.ingest.rounds import DEFAULT_BATCH_SIZE, PBR_FORMAT, sync_rounds
@@ -91,6 +93,37 @@ MaxBatchesOption = typer.Option(
 )
 
 
+# Acotar la ingesta por fecha es lo normal, no la excepcion: el historico
+# completo son mas de 22.000 torneos y horas de ingesta, y el analisis trabaja
+# siempre sobre una ventana de periodos de banlist. Se recibe como texto y se
+# parsea aca para fallar temprano con un mensaje claro en vez de una excepcion
+# cruda a mitad de la corrida.
+SinceOption = typer.Option(
+    None,
+    help="Solo torneos que empiezan en esta fecha o despues (YYYY-MM-DD).",
+)
+
+
+def _parse_since(value: str | None) -> date | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise typer.BadParameter(f"fecha invalida {value!r}, se espera YYYY-MM-DD") from exc
+
+
+def _printer(rows_label: str):
+    """Imprime una linea por lote. Es la unica forma de ver el avance: DuckDB
+    admite un escritor o varios lectores, nunca ambos, asi que mientras la
+    ingesta corre ningun otro proceso puede abrir la base para consultarla."""
+
+    def report(progress: Progress) -> None:
+        typer.echo(format_progress(progress, rows_label=rows_label))
+
+    return report
+
+
 def _open(db: str):
     con = connect(Path(db))
     migrate(con)
@@ -128,9 +161,13 @@ def sync_rounds_command(
     rate: float = RateOption,
     format_name: str = PBR_FORMAT,
     batch_size: int = BatchSizeOption,
+    since: str | None = SinceOption,
 ) -> None:
     con = _open(db)
-    result = sync_rounds(_client(rate), con, format_name=format_name, batch_size=batch_size)
+    result = sync_rounds(
+        _client(rate), con, format_name=format_name, batch_size=batch_size,
+        since=_parse_since(since), on_progress=_printer("matches"),
+    )
     con.close()
     typer.echo(
         f"matches: {result.upserted} guardados, {result.quarantined} en cuarentena"
@@ -140,10 +177,16 @@ def sync_rounds_command(
 
 @sync_app.command("standings")
 def sync_standings_command(
-    db: str = DEFAULT_DB, rate: float = RateOption, format_name: str = PBR_FORMAT
+    db: str = DEFAULT_DB,
+    rate: float = RateOption,
+    format_name: str = PBR_FORMAT,
+    since: str | None = SinceOption,
 ) -> None:
     con = _open(db)
-    result = sync_standings(_client(rate), con, format_name=format_name)
+    result = sync_standings(
+        _client(rate), con, format_name=format_name, since=_parse_since(since),
+        on_progress=_printer("standings"),
+    )
     con.close()
     typer.echo(f"standings: {result.upserted} guardados")
 
@@ -174,15 +217,22 @@ def sync_all_command(
     format_name: str = PBR_FORMAT,
     max_pages: int | None = MaxPagesOption,
     batch_size: int = BatchSizeOption,
+    since: str | None = SinceOption,
 ) -> None:
     """Corre las tres ingestas en orden. Repetirlo es seguro: tournaments es
     idempotente pero no reanudable (siempre vuelve a la pagina 1); rounds y
     standings si retoman solo lo pendiente (reanudables)."""
     con = _open(db)
     client = _client(rate)
+    window = _parse_since(since)
     tournaments = sync_tournaments(client, con, max_pages=max_pages)
-    rounds = sync_rounds(client, con, format_name=format_name, batch_size=batch_size)
-    standings = sync_standings(client, con, format_name=format_name)
+    rounds = sync_rounds(
+        client, con, format_name=format_name, batch_size=batch_size, since=window,
+        on_progress=_printer("matches"),
+    )
+    standings = sync_standings(
+        client, con, format_name=format_name, since=window, on_progress=_printer("standings")
+    )
     con.close()
     typer.echo(
         f"torneos {tournaments.upserted} | matches {rounds.upserted}"

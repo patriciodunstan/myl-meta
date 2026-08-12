@@ -1,4 +1,5 @@
 import json
+from datetime import date, datetime
 
 import pytest
 
@@ -316,3 +317,101 @@ def test_batch_that_previously_failed_is_retried_and_succeeds_on_a_later_run(con
     assert healthy.calls == [[100], [101]]
     stored = con.execute("SELECT rounds_synced FROM tournaments WHERE id = 100").fetchone()[0]
     assert stored
+
+
+def test_since_excludes_tournaments_that_started_before_the_cutoff(con):
+    upsert(
+        con,
+        "tournaments",
+        [
+            {"id": 200, "name": "Viejo", "format_name": "Racial Edición",
+             "status_name": "Terminado", "start_date": datetime(2024, 5, 1, 10, 0)},  # noqa: DTZ001
+            {"id": 201, "name": "Nuevo", "format_name": "Racial Edición",
+             "status_name": "Terminado", "start_date": datetime(2026, 3, 1, 10, 0)},  # noqa: DTZ001
+        ],
+        keys=["id"],
+    )
+    assert pending_tournament_ids(con, "Racial Edición", since=date(2026, 1, 1)) == [201]
+
+
+def test_since_includes_a_tournament_starting_the_same_day_as_the_cutoff(con):
+    """El borde importa: una banlist entra en vigencia un dia concreto y los
+    torneos de ese mismo dia ya se juegan bajo ella."""
+    upsert(
+        con,
+        "tournaments",
+        [{"id": 202, "format_name": "Racial Edición", "status_name": "Terminado",
+          "start_date": datetime(2026, 1, 1, 9, 0)}],  # noqa: DTZ001
+        keys=["id"],
+    )
+    assert pending_tournament_ids(con, "Racial Edición", since=date(2026, 1, 1)) == [202]
+
+
+def test_without_since_no_tournament_is_filtered_by_date(con):
+    upsert(
+        con,
+        "tournaments",
+        [{"id": 203, "format_name": "Racial Edición", "status_name": "Terminado",
+          "start_date": datetime(2020, 1, 1, 9, 0)}],  # noqa: DTZ001
+        keys=["id"],
+    )
+    # El orden es start_date NULLS LAST: 203 tiene fecha y va antes que los
+    # dos del fixture, que no la tienen.
+    assert pending_tournament_ids(con, "Racial Edición") == [203, 100, 101]
+
+
+def test_since_leaves_out_tournaments_without_start_date(con):
+    """Sin fecha no hay forma de saber si caen en la ventana, y tampoco son
+    asignables a un periodo de banlist. Los del fixture no tienen start_date."""
+    assert pending_tournament_ids(con, "Racial Edición", since=date(2020, 1, 1)) == []
+
+
+def test_sync_rounds_only_visits_tournaments_within_the_window(con):
+    upsert(
+        con,
+        "tournaments",
+        [
+            {"id": 300, "format_name": "Racial Edición", "status_name": "Terminado",
+             "start_date": datetime(2024, 5, 1, 10, 0)},  # noqa: DTZ001
+            {"id": 301, "format_name": "Racial Edición", "status_name": "Terminado",
+             "start_date": datetime(2026, 3, 1, 10, 0)},  # noqa: DTZ001
+        ],
+        keys=["id"],
+    )
+    client = FakeClient(rounds_by_tournament={300: [], 301: []})
+    sync_rounds(client, con, since=date(2026, 1, 1))
+    assert client.calls == [[301]]
+
+
+def test_progress_is_reported_after_every_batch(con):
+    upsert(
+        con,
+        "tournaments",
+        [{"id": 400 + i, "format_name": "Racial Edición", "status_name": "Terminado",
+          "start_date": datetime(2026, 3, 1, 10, 0)} for i in range(5)],  # noqa: DTZ001
+        keys=["id"],
+    )
+    seen = []
+    client = FakeClient(rounds_by_tournament={})
+    sync_rounds(client, con, batch_size=2, since=date(2026, 1, 1), on_progress=seen.append)
+    # 5 torneos en lotes de 2 -> 3 lotes, y el acumulado llega al total.
+    assert [(p.batch, p.batches, p.done) for p in seen] == [(1, 3, 2), (2, 3, 4), (3, 3, 5)]
+    assert seen[-1].total == 5
+
+
+def test_progress_is_reported_even_when_a_batch_fails(con):
+    """Una corrida que se rompe lote a lote tiene que verse mientras pasa."""
+    upsert(
+        con,
+        "tournaments",
+        [{"id": 410 + i, "format_name": "Racial Edición", "status_name": "Terminado",
+          "start_date": datetime(2026, 3, 1, 10, 0)} for i in range(2)],  # noqa: DTZ001
+        keys=["id"],
+    )
+    seen = []
+    client = RaisingOnBatchClient(rounds_by_tournament={}, fail_ids=[410])
+    result = sync_rounds(
+        client, con, batch_size=1, since=date(2026, 1, 1), on_progress=seen.append
+    )
+    assert result.failed_batches == 1
+    assert len(seen) == 2

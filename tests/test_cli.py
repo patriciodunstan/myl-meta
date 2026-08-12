@@ -398,3 +398,19 @@ def test_reprocess_rounds_creates_the_schema_if_missing(tmp_path, monkeypatch):
 
     assert result.exit_code == 0
     assert len(calls) == 1
+
+
+def test_sync_rounds_rejects_a_malformed_since(tmp_path):
+    result = runner.invoke(app, ["sync", "rounds", "--db", str(tmp_path / "t.duckdb"),
+                                 "--since", "ayer"])
+    assert result.exit_code != 0
+    assert "YYYY-MM-DD" in result.output
+
+
+def test_sync_rounds_accepts_a_well_formed_since_and_does_no_work_when_empty(tmp_path):
+    """Base recien creada: no hay torneos, asi que no se construye ningun
+    cliente contra la API y el comando termina limpio."""
+    result = runner.invoke(app, ["sync", "rounds", "--db", str(tmp_path / "t.duckdb"),
+                                 "--since", "2025-12-04"])
+    assert result.exit_code == 0
+    assert "matches: 0 guardados" in result.output

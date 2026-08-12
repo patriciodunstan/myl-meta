@@ -2,8 +2,11 @@
 allTournamentRounds(tournamentId_in: [...]) por lote trae las rondas de
 varios torneos con TournamentMatches ya anidado, en vez de un request por
 torneo mas un request por ronda."""
+import time
 from collections.abc import Iterable
+from datetime import date
 
+from myl_meta.ingest.progress import Progress, ProgressCallback
 from myl_meta.ingest.queries import ROUNDS_BATCH
 from myl_meta.ingest.result import SyncResult
 from myl_meta.ingest.schemas import parse_round, parse_round_detail
@@ -14,15 +17,29 @@ FINISHED_STATUSES = {"Terminado", "Reportado"}
 DEFAULT_BATCH_SIZE = 100
 
 
-def pending_tournament_ids(con, format_name: str) -> list[int]:
-    rows = con.execute(
-        """
+def pending_tournament_ids(con, format_name: str, since: date | None = None) -> list[int]:
+    """since acota la ingesta por fecha de inicio del torneo.
+
+    Sin since se recorre el historico completo, que son decenas de miles de
+    torneos y horas de ingesta. El analisis trabaja siempre sobre una ventana
+    de periodos de banlist, asi que acotar es lo normal y no la excepcion.
+
+    Los torneos sin start_date quedan FUERA cuando se pasa since: no hay forma
+    de saber si caen en la ventana, y sin fecha tampoco son asignables a un
+    periodo de banlist, o sea que no entran en ninguna metrica segmentada.
+    """
+    sql = """
         SELECT id FROM tournaments
         WHERE format_name = ? AND NOT COALESCE(rounds_synced, FALSE)
-        ORDER BY start_date NULLS LAST, id
-        """,
-        [format_name],
-    ).fetchall()
+    """
+    params: list[object] = [format_name]
+    if since is not None:
+        # start_date es TIMESTAMP y since es DATE: DuckDB promueve la fecha a
+        # medianoche, asi que un torneo del mismo dia de la vigencia entra.
+        sql += " AND start_date >= ?"
+        params.append(since)
+    sql += " ORDER BY start_date NULLS LAST, id"
+    rows = con.execute(sql, params).fetchall()
     return [row[0] for row in rows]
 
 
@@ -81,10 +98,22 @@ def sync_rounds(
     format_name: str = PBR_FORMAT,
     finished_statuses: set[str] | None = None,
     batch_size: int = DEFAULT_BATCH_SIZE,
+    since: date | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> SyncResult:
+    """since acota por fecha de inicio del torneo, ver pending_tournament_ids.
+
+    on_progress se llama al cerrar cada lote, tambien cuando el lote fallo: una
+    corrida que se esta rompiendo lote a lote tiene que verse mientras pasa, no
+    al final.
+    """
     finished = finished_statuses if finished_statuses is not None else FINISHED_STATUSES
+    pending = pending_tournament_ids(con, format_name, since)
+    all_batches = list(_batches(pending, batch_size))
+    started = time.monotonic()
     result = SyncResult()
-    for batch_ids in _batches(pending_tournament_ids(con, format_name), batch_size):
+    done = 0
+    for index, batch_ids in enumerate(all_batches, start=1):
         con.execute("BEGIN TRANSACTION")
         try:
             result = result + _sync_batch(client, con, batch_ids, finished)
@@ -94,4 +123,16 @@ def sync_rounds(
             result = result + SyncResult(failed_batches=1)
         else:
             con.execute("COMMIT")
+        done += len(batch_ids)
+        if on_progress is not None:
+            on_progress(
+                Progress(
+                    done=done,
+                    total=len(pending),
+                    rows=result.upserted,
+                    elapsed_seconds=time.monotonic() - started,
+                    batch=index,
+                    batches=len(all_batches),
+                )
+            )
     return result
