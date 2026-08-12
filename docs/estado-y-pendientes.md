@@ -132,6 +132,13 @@ Revisada y triada en el review final de rama; ninguna bloquea el uso actual.
 | Aislamiento de errores desigual | `sync_rounds` aísla por lote; `sync_tournaments` y `sync_standings` propagan y abortan. |
 | `check bo3` con `loser_victories` NULL | Imprimiría `2-None`. Actualmente 0 filas en ese estado. |
 
+## 6b. Cómo se escriben los informes
+
+Las reglas que todo informe debe cumplir —ventana temporal, denominadores,
+incertidumbre, subrazas, las dos audiencias y la verificación previa a publicar—
+están en **[estandar-informes.md](estandar-informes.md)**. Cada regla de ese
+documento existe porque su ausencia ya produjo un error publicado.
+
 ## 7. Qué hace falta para la fase de análisis
 
 1. ~~**Tabla de periodos de banlist**~~ — **hecho**. `banlist_periods`, `banlist_changes` y

@@ -9,3 +9,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 myl_meta.egg-info/
+
+# Los informes generados son artefactos: se rehacen con scripts/
+/reportes/
