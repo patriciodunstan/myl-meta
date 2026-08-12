@@ -1,22 +1,23 @@
 """Generador unico de informes personales.
 
-Uso: python gen_personal.py CL23227 [CL22961 ...]
+Uso:
+    python scripts/generar_informe_personal.py CL23227 CL22961
+    python scripts/generar_informe_personal.py --db otra.duckdb --out /tmp CL23227
 
 Todos los informes personales salen de aqui, para que sigan el mismo estandar:
-ventana de 4 periodos para el campo, historial completo del jugador, Wilson al
+ventana de periodos para el campo, historial completo del jugador, Wilson al
 95% en todo, n visible, y nada que se afirme con el intervalo cruzando el 50%.
+Ver docs/estandar-informes.md.
 """
+import argparse
 import json
 import math
-import sys
 from pathlib import Path
 
 import duckdb
 
-SP = Path(r"C:\Users\PATRIC~1\AppData\Local\Temp\claude\c--Users-patriciods-mylproject\eb82a11d-ff22-4a42-85ab-528311228ef8\scratchpad")
-DB = r"C:\Users\patriciods\myl-meta\data\myl_meta.duckdb"
-VENTANA = "2026-05"          # primer periodo de la ventana de 4
-CICLO = "2026-08"            # periodo vigente
+RAIZ = Path(__file__).resolve().parent.parent
+CSS_PATH = Path(__file__).resolve().parent / "informe.css"
 NOV = "(lower(t.name) LIKE '%novato%' OR lower(t.name) LIKE '%casual%')"
 
 
@@ -35,7 +36,7 @@ def nf(x, d=0):
     return f"{x:,.{d}f}".replace(",", "\u00a0").replace(".", ",").replace("\u00a0", ".")
 
 
-def datos(con, pid):
+def datos(con, pid, ventana, ciclo, desde_mes):
     """Historial completo del jugador, en la forma que espera la plantilla."""
     MIAS = f"""
     WITH mias AS (
@@ -47,7 +48,7 @@ def datos(con, pid):
       FROM matches m JOIN tournaments t ON t.id=m.tournament_id
       JOIN tournament_periods tp ON tp.tournament_id=t.id
       LEFT JOIN races ra ON ra.id=m.player_race_id LEFT JOIN races rb ON rb.id=m.opponent_race_id
-      WHERE m.player_person_id={pid} AND m.reported AND NOT COALESCE(m.is_bye,FALSE)
+      WHERE m.player_person_id=? AND m.reported AND NOT COALESCE(m.is_bye,FALSE)
       UNION ALL
       SELECT tp.period_label, COALESCE(rb.name,'?'), COALESCE(ra.name,'?'),
              CAST(CASE WHEN m.draw THEN 0.5 WHEN m.winner_id=m.opponent_id THEN 1.0 ELSE 0.0 END AS DOUBLE),
@@ -57,23 +58,24 @@ def datos(con, pid):
       FROM matches m JOIN tournaments t ON t.id=m.tournament_id
       JOIN tournament_periods tp ON tp.tournament_id=t.id
       LEFT JOIN races ra ON ra.id=m.player_race_id LEFT JOIN races rb ON rb.id=m.opponent_race_id
-      WHERE m.opponent_person_id={pid} AND m.reported AND NOT COALESCE(m.is_bye,FALSE))
+      WHERE m.opponent_person_id=? AND m.reported AND NOT COALESCE(m.is_bye,FALSE))
     """
+    P = [pid, pid]
     d = {}
-    fmt = {r[0]: (int(r[1]), float(r[2])) for r in con.execute(f"""
+    fmt = {r[0]: (int(r[1]), float(r[2])) for r in con.execute("""
       WITH lados AS (
         SELECT m.player_race_id rid, CAST(CASE WHEN m.draw THEN 0.5 WHEN m.winner_id=m.player_id THEN 1.0 ELSE 0.0 END AS DOUBLE) pts
         FROM matches m JOIN tournaments t ON t.id=m.tournament_id JOIN tournament_periods tp ON tp.tournament_id=t.id
-        WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE) AND tp.period_label>='{VENTANA}'
+        WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE) AND tp.period_label>=?
         UNION ALL
         SELECT m.opponent_race_id, CAST(CASE WHEN m.draw THEN 0.5 WHEN m.winner_id=m.opponent_id THEN 1.0 ELSE 0.0 END AS DOUBLE)
         FROM matches m JOIN tournaments t ON t.id=m.tournament_id JOIN tournament_periods tp ON tp.tournament_id=t.id
-        WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE) AND tp.period_label>='{VENTANA}')
+        WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE) AND tp.period_label>=?)
       SELECT COALESCE(r.name,'?'), CAST(count(*) AS BIGINT), CAST(sum(l.pts) AS DOUBLE)
-      FROM lados l LEFT JOIN races r ON r.id=l.rid GROUP BY 1""").fetchall()}
+      FROM lados l LEFT JOIN races r ON r.id=l.rid GROUP BY 1""", [ventana, ventana]).fetchall()}
 
     d["razas"] = []
-    for raza, n, pts in con.execute(f"{MIAS} SELECT mia, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1 ORDER BY 2 DESC").fetchall():
+    for raza, n, pts in con.execute(f"{MIAS} SELECT mia, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1 ORDER BY 2 DESC", P).fetchall():
         n, pts = int(n), float(pts)
         lo, hi = wil(pts, n)
         fn, fp = fmt.get(raza, (0, 0.0))
@@ -81,17 +83,22 @@ def datos(con, pid):
                            "fmt": round(100 * fp / fn, 1) if fn else None})
     tn = sum(r["n"] for r in d["razas"])
     tp = sum(r["n"] * r["wr"] / 100 for r in d["razas"])
-    lo, hi = wil(tp, tn)
-    d["global"] = {"n": tn, "wr": round(100 * tp / tn, 1), "lo": lo, "hi": hi}
+    if tn == 0:
+        # Jugador sin partidas reportadas: no hay nada que medir, pero el
+        # generador no debe reventar por eso.
+        d["global"] = {"n": 0, "wr": 0.0, "lo": 0.0, "hi": 0.0}
+    else:
+        lo, hi = wil(tp, tn)
+        d["global"] = {"n": tn, "wr": round(100 * tp / tn, 1), "lo": lo, "hi": hi}
 
     d["circuito"] = []
-    for c, n, pts in con.execute(f"{MIAS} SELECT circ, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1").fetchall():
+    for c, n, pts in con.execute(f"{MIAS} SELECT circ, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1", P).fetchall():
         n, pts = int(n), float(pts)
         lo, hi = wil(pts, n)
         d["circuito"].append({"circ": c, "n": n, "wr": round(100 * pts / n, 1), "lo": lo, "hi": hi})
 
     d["matchups"] = []
-    for rival, n, pts in con.execute(f"{MIAS} SELECT rival, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1 ORDER BY 2 DESC").fetchall():
+    for rival, n, pts in con.execute(f"{MIAS} SELECT rival, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1 ORDER BY 2 DESC", P).fetchall():
         n, pts = int(n), float(pts)
         lo, hi = wil(pts, n)
         d["matchups"].append({"rival": rival, "n": n, "wr": round(100 * pts / n, 1), "lo": lo, "hi": hi,
@@ -101,32 +108,32 @@ def datos(con, pid):
     d["peor"] = min(con6, key=lambda m: m["wr"]) if con6 else None
 
     d["periodos"] = [{"per": r[0], "n": int(r[1]), "wr": round(100 * float(r[2]) / int(r[1]), 1)}
-                     for r in con.execute(f"{MIAS} SELECT per, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1 ORDER BY 1 DESC").fetchall()]
+                     for r in con.execute(f"{MIAS} SELECT per, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM mias GROUP BY 1 ORDER BY 1 DESC", P).fetchall()]
     d["tiendas"] = [{"tienda": r[0], "circ": r[1], "n": int(r[2])}
-                    for r in con.execute(f"{MIAS} SELECT tienda, circ, CAST(count(*) AS BIGINT) FROM mias GROUP BY 1,2 ORDER BY 3 DESC").fetchall()]
+                    for r in con.execute(f"{MIAS} SELECT tienda, circ, CAST(count(*) AS BIGINT) FROM mias GROUP BY 1,2 ORDER BY 3 DESC", P).fetchall()]
 
     # Ligas del mes en curso, por calendario
     ligas = {}
-    for r in con.execute(f"{MIAS} SELECT fecha, tnom, tienda, per, mia, rival, pts FROM mias WHERE fecha >= DATE '2026-08-01' ORDER BY 1").fetchall():
+    for r in con.execute(f"{MIAS} SELECT fecha, tnom, tienda, per, mia, rival, pts FROM mias WHERE fecha >= ? ORDER BY 1", [*P, desde_mes]).fetchall():
         ligas.setdefault((str(r[0]), r[1], r[2], r[3]), []).append(
             {"mia": r[4], "rival": r[5], "pts": float(r[6])})
     d["mes"] = {"ligas": [], "total": 0, "pts": 0.0}
     for (f, nom, tienda, per), ps in sorted(ligas.items()):
         d["mes"]["ligas"].append({"fecha": f, "nombre": nom, "tienda": tienda,
-                                  "nueva": per == CICLO, "partidas": ps, "n": len(ps),
+                                  "nueva": per == ciclo, "partidas": ps, "n": len(ps),
                                   "pts": sum(p["pts"] for p in ps)})
         d["mes"]["total"] += len(ps)
         d["mes"]["pts"] += sum(p["pts"] for p in ps)
 
     # Posicion final normalizada
-    filas = con.execute(f"""
+    filas = con.execute("""
       WITH ids AS (
-        SELECT DISTINCT tournament_id tid, player_id tp FROM matches WHERE player_person_id={pid}
-        UNION SELECT DISTINCT tournament_id, opponent_id FROM matches WHERE opponent_person_id={pid}),
+        SELECT DISTINCT tournament_id tid, player_id tp FROM matches WHERE player_person_id=?
+        UNION SELECT DISTINCT tournament_id, opponent_id FROM matches WHERE opponent_person_id=?),
       tam AS (SELECT tournament_id, count(*) n FROM standings GROUP BY 1)
       SELECT s.position, tam.n FROM standings s
       JOIN ids ON ids.tid=s.tournament_id AND ids.tp=s.player_id
-      JOIN tam ON tam.tournament_id=s.tournament_id""").fetchall()
+      JOIN tam ON tam.tournament_id=s.tournament_id""", P).fetchall()
     if filas:
         pcts = [(int(a) - 1) / max(int(b) - 1, 1) for a, b in filas]
         d["posicion"] = {"torneos": len(filas), "percentil": round(100 * sum(pcts) / len(pcts), 1),
@@ -135,23 +142,22 @@ def datos(con, pid):
                          "tam_medio": round(sum(int(b) for _, b in filas) / len(filas), 1)}
     d["rivales"] = [{"code": r[0], "n": int(r[1]), "pts": float(r[2]),
                      "wr": round(100 * float(r[2]) / int(r[1]), 1)}
-                    for r in con.execute(f"""
+                    for r in con.execute("""
       WITH m AS (
         SELECT p.code cod, CASE WHEN m.draw THEN 0.5 WHEN m.winner_id=m.player_id THEN 1.0 ELSE 0.0 END pts
         FROM matches m JOIN players p ON p.id=m.opponent_person_id
-        WHERE m.player_person_id={pid} AND m.reported AND NOT COALESCE(m.is_bye,FALSE)
+        WHERE m.player_person_id=? AND m.reported AND NOT COALESCE(m.is_bye,FALSE)
         UNION ALL
         SELECT p.code, CASE WHEN m.draw THEN 0.5 WHEN m.winner_id=m.opponent_id THEN 1.0 ELSE 0.0 END
         FROM matches m JOIN players p ON p.id=m.player_person_id
-        WHERE m.opponent_person_id={pid} AND m.reported AND NOT COALESCE(m.is_bye,FALSE))
+        WHERE m.opponent_person_id=? AND m.reported AND NOT COALESCE(m.is_bye,FALSE))
       SELECT cod, CAST(count(*) AS BIGINT), CAST(sum(pts) AS DOUBLE) FROM m GROUP BY 1
-      HAVING count(*)>=3 ORDER BY 2 DESC LIMIT 8""").fetchall()]
+      HAVING count(*)>=3 ORDER BY 2 DESC LIMIT 8""", P).fetchall()]
     return d
 
 
-def html(cod, d, F):
-    CSS = (SP / "reporte-meta.html").read_text(encoding="utf-8")
-    CSS = CSS[CSS.index("<style>"):CSS.index("</style>") + 8]
+def html(cod, d, F, ciclo):
+    CSS = CSS_PATH.read_text(encoding="utf-8")
     circ = {c["circ"]: c for c in d["circuito"]}
     ab, no = circ.get("abierta"), circ.get("novatos")
     principal = d["razas"][0]["raza"]
@@ -287,7 +293,7 @@ def html(cod, d, F):
                     f'</div><table><tbody>{fl}</tbody></table></div>')
 
     # campo del ciclo y como le va a su raza principal
-    cam = sorted([r for r in F["razas"] if r["periodo"] == CICLO], key=lambda r: -r["n"])[:8]
+    cam = sorted([r for r in F["razas"] if r["periodo"] == ciclo], key=lambda r: -r["n"])[:8]
     filas_campo = "".join(
         f'<tr><td>{r["raza"]}</td><td class="num">{nf(r["wr"],1)}%</td>'
         f'<td class="num">{r["n"]}</td></tr>' for r in cam)
@@ -429,21 +435,49 @@ def html(cod, d, F):
 
 
 def main():
-    with open(SP / "final.json", encoding="utf-8") as fh:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("codigos", nargs="+", help="Codigos publicos de jugador, ej. CL23227")
+    ap.add_argument("--db", type=Path, default=RAIZ / "data" / "myl_meta.duckdb",
+                    help="Base DuckDB (por defecto data/myl_meta.duckdb del repo).")
+    ap.add_argument("--datos", type=Path, default=RAIZ / "reportes" / "final.json",
+                    help="JSON del panorama general, salido de recalcular_general.py.")
+    ap.add_argument("--out", type=Path, default=RAIZ / "reportes",
+                    help="Carpeta donde escribir los informes.")
+    ap.add_argument("--ventana", default="2026-05",
+                    help="Primer periodo de banlist de la ventana del formato.")
+    ap.add_argument("--ciclo", default="2026-08", help="Periodo de banlist vigente.")
+    ap.add_argument("--desde-mes", default="2026-08-01",
+                    help="Primer dia del mes a detallar liga por liga (YYYY-MM-DD).")
+    args = ap.parse_args()
+
+    if not args.db.exists():
+        ap.error(f"no existe la base {args.db}")
+    if not args.datos.exists():
+        ap.error(f"no existe {args.datos}; corre antes scripts/recalcular_general.py")
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    with open(args.datos, encoding="utf-8") as fh:
         F = json.load(fh)
-    con = duckdb.connect(DB, read_only=True)
-    for cod in sys.argv[1:]:
-        row = con.execute("SELECT id FROM players WHERE code=?", [cod]).fetchone()
-        if not row:
-            print(f"{cod}: no existe")
-            continue
-        d = datos(con, int(row[0]))
-        (SP / f"personal-{cod}.html").write_text(html(cod, d, F), encoding="utf-8")
-        with open(SP / f"personal-{cod}.json", "w", encoding="utf-8") as fh:
-            json.dump(d, fh, ensure_ascii=False)
-        print(f"{cod}: {d['global']['n']} partidas · {d['mes']['total']} en agosto · "
-              f"{len(d['razas'])} razas · informe generado")
-    con.close()
+    con = duckdb.connect(str(args.db), read_only=True)
+    try:
+        for cod in args.codigos:
+            row = con.execute("SELECT id FROM players WHERE code=?", [cod]).fetchone()
+            if not row:
+                print(f"{cod}: no existe en la base")
+                continue
+            d = datos(con, int(row[0]), args.ventana, args.ciclo, args.desde_mes)
+            if d["global"]["n"] == 0:
+                print(f"{cod}: sin partidas reportadas, no se genera informe")
+                continue
+            (args.out / f"personal-{cod}.html").write_text(
+                html(cod, d, F, args.ciclo), encoding="utf-8")
+            with open(args.out / f"personal-{cod}.json", "w", encoding="utf-8") as fh:
+                json.dump(d, fh, ensure_ascii=False)
+            print(f"{cod}: {d['global']['n']} partidas · {d['mes']['total']} en el mes · "
+                  f"{len(d['razas'])} razas · informe en {args.out / f'personal-{cod}.html'}")
+    finally:
+        con.close()
 
 
 if __name__ == "__main__":

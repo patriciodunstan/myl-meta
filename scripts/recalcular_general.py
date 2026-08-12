@@ -4,15 +4,30 @@ Reemplaza el encadenado de heredocs que se usó la primera vez, para que el
 informe general se pueda regenerar con un solo comando cuando lleguen datos
 nuevos.
 """
+import argparse
 import json
 import math
 from pathlib import Path
 
 import duckdb
 
-SP = Path(r"C:\Users\PATRIC~1\AppData\Local\Temp\claude\c--Users-patriciods-mylproject\eb82a11d-ff22-4a42-85ab-528311228ef8\scratchpad")
-DB = r"C:\Users\patriciods\myl-meta\data\myl_meta.duckdb"
-V = "tp.period_label >= '2026-05'"
+RAIZ = Path(__file__).resolve().parent.parent
+
+ap = argparse.ArgumentParser(description=__doc__)
+ap.add_argument("--db", type=Path, default=RAIZ / "data" / "myl_meta.duckdb",
+                help="Base DuckDB (por defecto data/myl_meta.duckdb del repo).")
+ap.add_argument("--out", type=Path, default=RAIZ / "reportes" / "final.json",
+                help="Donde escribir el JSON del panorama.")
+ap.add_argument("--ventana", default="2026-05",
+                help="Primer periodo de banlist de la ventana.")
+args = ap.parse_args()
+if not args.db.exists():
+    ap.error(f"no existe la base {args.db}")
+args.out.parent.mkdir(parents=True, exist_ok=True)
+
+# La ventana entra como parametro ligado en cada consulta, nunca concatenada.
+V = "tp.period_label >= ?"
+PV = [args.ventana]
 
 
 def wil(w, n):
@@ -26,7 +41,7 @@ def wil(w, n):
     return 100 * (c - m), 100 * (c + m)
 
 
-con = duckdb.connect(DB, read_only=True)
+con = duckdb.connect(str(args.db), read_only=True)
 L = f"""
 WITH lados AS (
   SELECT tp.period_label per, m.player_race_id rid, m.opponent_race_id rival,
@@ -54,13 +69,13 @@ D["periodos"] = [{"label": r[0], "desde": str(r[1]), "hasta": str(r[2]) if r[2] 
 D["volumen"] = [{"periodo": r[0], "partidas": int(r[1]), "jugadores": int(r[2])}
                 for r in con.execute(f"""{L}
     SELECT per, CAST(count(*)/2 AS BIGINT), CAST(count(DISTINCT pid) AS BIGINT)
-    FROM lados GROUP BY 1 ORDER BY 1""").fetchall()]
+    FROM lados GROUP BY 1 ORDER BY 1""", PV * 2).fetchall()]
 D["total_partidas"] = sum(v["partidas"] for v in D["volumen"])
 
 # Presencia con denominador completo, por periodo y en la ventana
 crudo = con.execute(f"""{L}
   SELECT per, COALESCE(r.name,'?'), CAST(count(*) AS BIGINT)
-  FROM lados l LEFT JOIN races r ON r.id=l.rid GROUP BY 1,2""").fetchall()
+  FROM lados l LEFT JOIN races r ON r.id=l.rid GROUP BY 1,2""", PV * 2).fetchall()
 tot = {}
 for per, _, n in crudo:
     tot[per] = tot.get(per, 0) + int(n)
@@ -75,7 +90,7 @@ D["ventana"] = []
 for raza, n, pts in con.execute(f"""{L}
     SELECT COALESCE(r.name,'?'), CAST(count(*) AS BIGINT), CAST(sum(l.pts) AS DOUBLE)
     FROM lados l LEFT JOIN races r ON r.id=l.rid
-    GROUP BY 1 HAVING count(*)>=300 ORDER BY 2 DESC""").fetchall():
+    GROUP BY 1 HAVING count(*)>=300 ORDER BY 2 DESC""", PV * 2).fetchall():
     n, pts = int(n), float(pts)
     lo, hi = wil(pts, n)
     D["ventana"].append({"raza": raza, "n": n, "presencia": round(100 * agg[raza] / gran, 1),
@@ -85,7 +100,7 @@ for raza, n, pts in con.execute(f"""{L}
 D["razas"] = []
 for per, raza, n, pts in con.execute(f"""{L}
     SELECT per, COALESCE(r.name,'?'), CAST(count(*) AS BIGINT), CAST(sum(l.pts) AS DOUBLE)
-    FROM lados l LEFT JOIN races r ON r.id=l.rid GROUP BY 1,2 HAVING count(*)>=150""").fetchall():
+    FROM lados l LEFT JOIN races r ON r.id=l.rid GROUP BY 1,2 HAVING count(*)>=150""", PV * 2).fetchall():
     n, pts = int(n), float(pts)
     lo, hi = wil(pts, n)
     D["razas"].append({"periodo": per, "raza": raza, "n": n,
@@ -97,7 +112,7 @@ mm = con.execute(f"""{L}
   SELECT COALESCE(a.name,'?'), COALESCE(b.name,'?'), CAST(count(*) AS BIGINT), CAST(sum(l.pts) AS DOUBLE)
   FROM lados l JOIN races a ON a.id=l.rid JOIN races b ON b.id=l.rival
   WHERE a.name IN ({','.join('?'*len(razas))}) AND b.name IN ({','.join('?'*len(razas))})
-  GROUP BY 1,2 HAVING count(*)>=100""", razas + razas).fetchall()
+  GROUP BY 1,2 HAVING count(*)>=100""", PV * 2 + razas + razas).fetchall()
 D["matriz"] = {"razas": razas,
                "celdas": [{"a": a, "b": b, "n": int(n), "wr": round(100 * float(p) / int(n), 1)}
                           for a, b, n, p in mm]}
@@ -107,7 +122,7 @@ desb = []
 for a, b, n, pts in con.execute(f"""{L}
     SELECT COALESCE(ra.name,'?'), COALESCE(rb.name,'?'), CAST(count(*) AS BIGINT), CAST(sum(l.pts) AS DOUBLE)
     FROM lados l JOIN races ra ON ra.id=l.rid JOIN races rb ON rb.id=l.rival
-    WHERE ra.name <> rb.name GROUP BY 1,2 HAVING count(*)>=200""").fetchall():
+    WHERE ra.name <> rb.name GROUP BY 1,2 HAVING count(*)>=200""", PV * 2).fetchall():
     n, pts = int(n), float(pts)
     lo, hi = wil(pts, n)
     if lo > 50:  # solo cruces cuya ventaja resiste la prueba
@@ -124,7 +139,7 @@ for per in ("2026-07", "2026-06"):
         SELECT p.code, CAST(count(*) AS BIGINT), CAST(sum(l.pts) AS DOUBLE)
         FROM lados l JOIN players p ON p.id=l.pid WHERE l.per=? AND p.code IS NOT NULL
         GROUP BY 1 HAVING count(*)>=40 ORDER BY sum(l.pts)/count(*) DESC LIMIT 10""",
-        [per]).fetchall()]
+        PV * 2 + [per]).fetchall()]
 
 # Campeones con significancia
 camp = dict(con.execute(f"""
@@ -137,7 +152,7 @@ camp = dict(con.execute(f"""
     LEFT JOIN races ra ON ra.id = CASE WHEN m.player_id=c.player_id THEN m.player_race_id END
     LEFT JOIN races rb ON rb.id = CASE WHEN m.opponent_id=c.player_id THEN m.opponent_race_id END)
   SELECT raza, CAST(count(DISTINCT tournament_id) AS BIGINT) FROM rz WHERE raza IS NOT NULL
-  GROUP BY 1""").fetchall())
+  GROUP BY 1""", PV).fetchall())
 T = sum(int(v) for v in camp.values())
 D["total_titulos"] = T
 D["campeones"] = []
@@ -158,7 +173,7 @@ d = con.execute(f"""SELECT CAST(count(*) AS BIGINT),
   FROM matches m JOIN tournaments t ON t.id=m.tournament_id
   JOIN tournament_periods tp ON tp.tournament_id=t.id
   WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE) AND {V}
-    AND m.winner_victories=2 AND m.loser_victories IN (0,1)""").fetchone()
+    AND m.winner_victories=2 AND m.loser_victories IN (0,1)""", PV).fetchone()
 n, w = int(d[0]), int(d[1])
 lo, hi = wil(w, n)
 D["dado"] = {"n": n, "wr": round(100 * w / n, 2), "lo": round(lo, 2), "hi": round(hi, 2)}
@@ -171,7 +186,7 @@ def s_de(cond):
       JOIN tournament_periods tp ON tp.tournament_id=t.id
       LEFT JOIN races ra ON ra.id=m.player_race_id LEFT JOIN races rb ON rb.id=m.opponent_race_id
       WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE)
-        AND {V} AND m.winner_victories=2 AND m.loser_victories IN (0,1) AND {cond}""").fetchone()
+        AND {V} AND m.winner_victories=2 AND m.loser_victories IN (0,1) AND {cond}""", PV).fetchone()
     n, w = int(r[0]), float(r[1])
     lo, hi = wil(w, n)
     return {"s": round(100 * w / n, 1), "lo": round(lo, 1), "hi": round(hi, 1), "n": n}
@@ -190,7 +205,7 @@ def lado(cond):
       FROM matches m JOIN rounds r ON r.id=m.round_id JOIN tournaments t ON t.id=m.tournament_id
       JOIN tournament_periods tp ON tp.tournament_id=t.id
       WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE)
-        AND {V} AND {cond}""").fetchone()
+        AND {V} AND {cond}""", PV).fetchone()
     n, w = int(r[0]), float(r[1])
     lo, hi = wil(w, n)
     return {"wr": round(100 * w / n, 2), "lo": round(lo, 2), "hi": round(hi, 2), "n": n}
@@ -205,20 +220,20 @@ e = con.execute(f"""SELECT CAST(count(*) AS BIGINT),
     CAST(sum(CASE WHEN m.winner_victories IS NULL OR m.winner_victories<2 THEN 1 ELSE 0 END) AS BIGINT)
   FROM matches m JOIN tournaments t ON t.id=m.tournament_id
   JOIN tournament_periods tp ON tp.tournament_id=t.id
-  WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE) AND {V}""").fetchone()
+  WHERE t.format_name='Racial Edición' AND m.reported AND NOT COALESCE(m.is_bye,FALSE) AND {V}""", PV).fetchone()
 D["empates_pct"] = round(100 * int(e[1]) / int(e[0]), 1)
 D["cortadas_pct"] = round(100 * int(e[2]) / int(e[0]), 1)
 D["torneos"] = con.execute(f"""SELECT count(DISTINCT t.id) FROM tournaments t
   JOIN tournament_periods tp ON tp.tournament_id=t.id
-  WHERE t.format_name='Racial Edición' AND {V}""").fetchone()[0]
+  WHERE t.format_name='Racial Edición' AND {V}""", PV).fetchone()[0]
 D["jugadores_distintos"] = con.execute(f"""{L}
   SELECT count(DISTINCT p.code) FROM lados l JOIN players p ON p.id=l.pid
-  WHERE p.code IS NOT NULL""").fetchone()[0]
+  WHERE p.code IS NOT NULL""", PV * 2).fetchone()[0]
 
-with open(SP / "final.json", "w", encoding="utf-8") as fh:
+with open(args.out, "w", encoding="utf-8") as fh:
     json.dump(D, fh, ensure_ascii=False)
 con.close()
-print(f"final.json: {D['total_partidas']} partidas · {D['torneos']} torneos · "
+print(f"{args.out}: {D['total_partidas']} partidas · {D['torneos']} torneos · "
       f"{D['jugadores_distintos']} jugadores · {T} titulos")
 print("cruces desbalanceados con señal:", len(D["desbalanceados"]))
 for x in D["desbalanceados"][:6]:
