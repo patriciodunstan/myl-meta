@@ -26,8 +26,8 @@ query allTournamentRounds($ids: [Int!]) {
       id tournamentId roundId table reported draw
       dropPlayer dropOpponent winnerVictories loserVictories
       playerId opponentId winnerId loserId
-      Player { id drop raceId points Race { id name } Person { id fullName urlAvatar code } }
-      Opponent { id drop raceId points Race { id name } Person { id fullName urlAvatar code } }
+      Player { id drop raceId points Person { id fullName urlAvatar code } }
+      Opponent { id drop raceId points Person { id fullName urlAvatar code } }
     }
   }
 }

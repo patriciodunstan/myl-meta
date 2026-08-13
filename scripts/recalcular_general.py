@@ -226,9 +226,11 @@ D["cortadas_pct"] = round(100 * int(e[2]) / int(e[0]), 1)
 D["torneos"] = con.execute(f"""SELECT count(DISTINCT t.id) FROM tournaments t
   JOIN tournament_periods tp ON tp.tournament_id=t.id
   WHERE t.format_name='Racial Edición' AND {V}""", PV).fetchone()[0]
+# Se cuentan personas, no codigos: 358 filas de players comparten el codigo
+# vacio (cadena, no NULL), y contar codigos distintos las colapsaba en una sola,
+# subcontando ~350 jugadores.
 D["jugadores_distintos"] = con.execute(f"""{L}
-  SELECT count(DISTINCT p.code) FROM lados l JOIN players p ON p.id=l.pid
-  WHERE p.code IS NOT NULL""", PV * 2).fetchone()[0]
+  SELECT count(DISTINCT pid) FROM lados WHERE pid IS NOT NULL""", PV * 2).fetchone()[0]
 
 with open(args.out, "w", encoding="utf-8") as fh:
     json.dump(D, fh, ensure_ascii=False)

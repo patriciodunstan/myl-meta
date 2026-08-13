@@ -12,6 +12,7 @@ Ver docs/estandar-informes.md.
 import argparse
 import json
 import math
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -156,7 +157,7 @@ def datos(con, pid, ventana, ciclo, desde_mes):
     return d
 
 
-def html(cod, d, F, ciclo):
+def html(cod, d, F, ciclo, corte):
     CSS = CSS_PATH.read_text(encoding="utf-8")
     circ = {c["circ"]: c for c in d["circuito"]}
     ab, no = circ.get("abierta"), circ.get("novatos")
@@ -339,7 +340,7 @@ def html(cod, d, F, ciclo):
     <div class="fuente-top">
       <span class="et">Fuente</span>
       <span>Resultados oficiales publicados en <a href="https://torneos.myl.cl">torneos.myl.cl</a>,
-      formato Primer Bloque · Racial Edición, al 11 de agosto de 2026. Tu historial es
+      formato Primer Bloque · Racial Edición, al {corte}. Tu historial es
       completo; los promedios del formato usan los <strong>cuatro periodos de banlist más
       recientes</strong>.</span>
     </div>
@@ -447,6 +448,8 @@ def main():
     ap.add_argument("--ventana", default="2026-05",
                     help="Primer periodo de banlist de la ventana del formato.")
     ap.add_argument("--ciclo", default="2026-08", help="Periodo de banlist vigente.")
+    ap.add_argument("--corte", default=datetime.now(UTC).astimezone().strftime("%d-%m-%Y"),
+                    help="Fecha de corte de los datos, para mostrar en el informe.")
     ap.add_argument("--desde-mes", default="2026-08-01",
                     help="Primer dia del mes a detallar liga por liga (YYYY-MM-DD).")
     args = ap.parse_args()
@@ -471,7 +474,7 @@ def main():
                 print(f"{cod}: sin partidas reportadas, no se genera informe")
                 continue
             (args.out / f"personal-{cod}.html").write_text(
-                html(cod, d, F, args.ciclo), encoding="utf-8")
+                html(cod, d, F, args.ciclo, args.corte), encoding="utf-8")
             with open(args.out / f"personal-{cod}.json", "w", encoding="utf-8") as fh:
                 json.dump(d, fh, ensure_ascii=False)
             print(f"{cod}: {d['global']['n']} partidas · {d['mes']['total']} en el mes · "
